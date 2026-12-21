@@ -110,7 +110,11 @@ const firebaseConfig = {
   appId: "VOTRE_APP_ID"
 };
 
-const CONFIG = { chatEndpoint: "/api/neuralos/chat", imageEndpoint: "/api/neuralos/images", maxFileSize: 10*1024*1024, maxFiles: 5, maxHistory: 20 };
+const CONFIG = { 
+  chatEndpoint: "https://neuralos-jarvis-shield-3d.vercel.app/api/neuralos/chat", 
+  imageEndpoint: "https://neuralos-jarvis-shield-3d.vercel.app/api/neuralos/images",
+  maxFileSize: 10*1024*1024, maxFiles: 5, maxHistory: 20 
+};
 const firebaseReady = firebaseConfig.apiKey !== "VOTRE_API_KEY" && firebaseConfig.projectId !== "VOTRE_PROJECT_ID" && firebaseConfig.appId !== "VOTRE_APP_ID";
 let auth = null;
 if (firebaseReady) { const firebaseApp = initializeApp(firebaseConfig); auth = getAuth(firebaseApp); }
