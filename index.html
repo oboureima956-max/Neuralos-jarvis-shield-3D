@@ -96,3 +96,49 @@ header .brand img{width:38px;height:38px;border-radius:50%;object-fit:cover;box-
   </div>
   <input id="fileInput" type="file" multiple hidden>
 </div>
+<script type="module">
+"use strict";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signOut, onAuthStateChanged, updateProfile } from "https://www.gstatic.com/firebasejs/12.6.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "VOTRE_API_KEY",
+  authDomain: "VOTRE_PROJET.firebaseapp.com",
+  projectId: "VOTRE_PROJECT_ID",
+  storageBucket: "VOTRE_PROJET.firebasestorage.app",
+  messagingSenderId: "VOTRE_MESSAGING_SENDER_ID",
+  appId: "VOTRE_APP_ID"
+};
+
+const CONFIG = { chatEndpoint: "/api/neuralos/chat", imageEndpoint: "/api/neuralos/images", maxFileSize: 10*1024*1024, maxFiles: 5, maxHistory: 20 };
+const firebaseReady = firebaseConfig.apiKey !== "VOTRE_API_KEY" && firebaseConfig.projectId !== "VOTRE_PROJECT_ID" && firebaseConfig.appId !== "VOTRE_APP_ID";
+let auth = null;
+if (firebaseReady) { const firebaseApp = initializeApp(firebaseConfig); auth = getAuth(firebaseApp); }
+
+let user=null, history=[], attachments=[], recognition=null, listening=false, voiceEnabled=false, busy=false, authBusy=false, authMode="signup";
+const $ = id => document.getElementById(id);
+const accueil=$("accueil"), app=$("app"), chat=$("chat"), input=$("input"), status=$("status"), typing=$("typing"), preview=$("preview"), fileInput=$("fileInput"), mic=$("mic");
+const authMessage=$("authMessage"), startBtn=$("startBtn"), loginBtn=$("loginBtn"), switchModeBtn=$("switchMode"), forgotBtn=$("forgotPassword");
+
+function showAuthMessage(m,t=""){ if(!authMessage) return; authMessage.textContent=m; authMessage.style.color = t==="error" ? "#ff6175" : t==="success" ? "#55dfaa" : "#aab7ca"; }
+function friendlyAuthError(e){ const map={"auth/email-already-in-use":"Cette adresse possède déjà un compte.","auth/invalid-email":"Adresse e-mail invalide.","auth/weak-password":"Mot de passe trop faible.","auth/invalid-credential":"E-mail ou mot de passe incorrect.","auth/user-disabled":"Compte désactivé.","auth/too-many-requests":"Trop de tentatives. Réessayez plus tard.","auth/network-request-failed":"Erreur réseau. Vérifiez votre connexion.","auth/operation-not-allowed":"Activez E-mail/Mot de passe dans Firebase.","auth/unauthorized-domain":"Ajoutez votre domaine Netlify aux domaines autorisés Firebase."}; return map[e.code] || e.message || "Une erreur est survenue."; }
+function setAuthMode(mode){ authMode=mode; const s=mode==="signup"; $("firstName").style.display=s?"block":"none"; $("lastName").style.display=s?"block":"none"; $("confirmPassword").style.display=s?"block":"none"; startBtn.style.display=s?"block":"none"; loginBtn.style.display=s?"none":"block"; forgotBtn.style.display=s?"none":"block"; switchModeBtn.textContent=s?"Déjà un compte ? Se connecter":"Créer un nouveau compte"; showAuthMessage(""); }
+switchModeBtn.onclick=()=> setAuthMode(authMode==="signup"?"login":"signup");
+
+startBtn.onclick=async()=>{ if(!auth||authBusy) return; const fn=$("firstName").value.trim(), ln=$("lastName").value.trim(), email=$("email").value.trim().toLowerCase(), pw=$("password").value, cf=$("confirmPassword").value; if(!fn||!ln||!email){ showAuthMessage("Veuillez renseigner prénom, nom et e-mail.","error"); return; } if(pw.length<8){ showAuthMessage("Mot de passe 8 caractères minimum.","error"); return; } if(pw!==cf){ showAuthMessage("Les mots de passe ne correspondent pas.","error"); return; } authBusy=true; startBtn.disabled=true; showAuthMessage("Création de votre compte..."); try{ const cred=await createUserWithEmailAndPassword(auth,email,pw); await updateProfile(cred.user,{displayName:fn+" "+ln}); await sendEmailVerification(cred.user); await signOut(auth); $("password").value=""; $("confirmPassword").value=""; setAuthMode("login"); showAuthMessage("Compte créé ! Vérifiez votre e-mail.","success"); }catch(e){ showAuthMessage(friendlyAuthError(e),"error"); }finally{ authBusy=false; startBtn.disabled=false; } };
+
+loginBtn.onclick=async()=>{ if(!auth||authBusy) return; const email=$("email").value.trim().toLowerCase(), pw=$("password").value; if(!email||!pw){ showAuthMessage("Saisissez e-mail et mot de passe.","error"); return; } authBusy=true; loginBtn.disabled=true; showAuthMessage("Connexion..."); try{ const cred=await signInWithEmailAndPassword(auth,email,pw); if(!cred.user.emailVerified){ await sendEmailVerification(cred.user); await signOut(auth); showAuthMessage("Vérifiez votre e-mail. Nouveau lien envoyé.","error"); return; } showAuthMessage("Connexion réussie.","success"); }catch(e){ showAuthMessage(friendlyAuthError(e),"error"); }finally{ authBusy=false; loginBtn.disabled=false; } };
+
+forgotBtn.onclick=async()=>{ if(!auth) return; const email=$("email").value.trim().toLowerCase(); if(!email){ showAuthMessage("Saisissez votre e-mail.","error"); return; } try{ await sendPasswordResetEmail(auth,email); showAuthMessage("Si un compte existe, e-mail de réinitialisation envoyé.","success"); }catch(e){ showAuthMessage(friendlyAuthError(e),"error"); } };
+
+if(auth){ onAuthStateChanged(auth, async fu=>{ if(fu&&fu.emailVerified){ user=fu; accueil.style.display="none"; app.style.display="flex"; const name=fu.displayName||fu.email; setStatus("● Connecté : "+name); if(!chat.dataset.initialized){ addMessage("Bonjour "+name+" ! Je suis JARVIS SHIELD 3D, ton assistant NeuralOS. Pose-moi tes questions ou demande-moi de créer une image.","jarvis"); chat.dataset.initialized="true"; } input.focus(); } else { user=null; accueil.style.display="flex"; app.style.display="none"; } }); } else { showAuthMessage("Configuration Firebase manquante. Complétez firebaseConfig.","error"); startBtn.disabled=true; loginBtn.disabled=true; }
+
+$("logoutBtn").onclick=async()=>{ if(!auth) return; try{ stopListening(); stopSpeaking(); await signOut(auth); history=[]; attachments=[]; chat.replaceChildren(); chat.dataset.initialized=""; input.value=""; updatePreview(); setAuthMode("login"); setStatus("● Déconnecté"); }catch(e){ alert("Impossible de fermer la session."); } };
+
+function addMessage(text,who){ const d=document.createElement("div"); d.className="msg "+who; d.textContent=String(text); chat.appendChild(d); chat.scrollTop=chat.scrollHeight; return d; }
+function addImage(url,who="jarvis"){ let p; try{ p=new URL(url,location.origin); }catch{ return; } if(!["https:","http:"].includes(p.protocol)) return; const d=document.createElement("div"); d.className="msg "+who; const img=document.createElement("img"); img.src=p.href; img.alt="Image générée"; img.className="generated-image"; img.loading="lazy"; d.appendChild(img); chat.appendChild(d); chat.scrollTop=chat.scrollHeight; }
+function setStatus(m){ status.textContent=m; }
+function showTyping(v){ typing.style.display=v?"block":"none"; }
+function stopSpeaking(){ if("speechSynthesis" in window) window.speechSynthesis.cancel(); }
+function speak(t){ if(!voiceEnabled||!("speechSynthesis" in window)) return; stopSpeaking(); const u=new SpeechSynthesisUtterance(String(t).slice(0,12000)); u.lang="fr-FR"; u.onend=()=>setStatus("● Système prêt"); window.speechSynthesis.speak(u); }
+$("voiceToggle").onclick=()=>{ voiceEnabled=!voiceEnabled; $("voiceToggle").textContent=voiceEnabled?"🔊 Vocal ON":"🔇 Vocal OFF"; if(!voiceEnabled) stopSpeaking(); };
