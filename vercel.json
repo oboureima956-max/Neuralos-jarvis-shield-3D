@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/neuralos/*.js": {
+      "maxDuration": 60
+    }
+  }
+}
