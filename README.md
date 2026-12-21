@@ -11,7 +11,7 @@
 
 ## ✨ Fonctionnalités
 
-- 🤖 **Chat IA Gemini 2.0 Flash** - Réponses rapides en français
+- 🤖 **Chat IA Gemini-3.1-Flash** - Réponses rapides en français
 - 🎨 **Génération d'images IA** - Crée des images avec un simple prompt
 - 🔐 **Authentification Firebase** - Inscription / Connexion sécurisée
 - ✉️ **Vérification par e-mail** - Confirmation obligatoire avant accès
