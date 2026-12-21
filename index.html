@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NeuralOS - JARVIS SHIELD 3D</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Arial,sans-serif;background:#020617;color:#fff;min-height:100vh}
+button{cursor:pointer}
+
+/* ===== ACCUEIL SHIELD 3D ===== */
+#accueil{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px;background:radial-gradient(circle at 50% 20%,#0a1a35 0%,#020617 65%);text-align:center}
+.shield-wrap{position:relative;width:280px;max-width:85vw;margin:0 auto 6px}
+.shield-3d{width:100%;height:auto;object-fit:contain;border-radius:18px;filter:drop-shadow(0 0 30px #00bfff) drop-shadow(0 15px 30px rgba(0,0,0,.7));animation:shieldFloat 3.5s ease-in-out infinite}
+.shield-glow{position:absolute;inset:-12px;border-radius:50%;z-index:-1;background:radial-gradient(circle,rgba(0,191,255,.38) 0%,transparent 65%);animation:pulseGlow 3.5s ease-in-out infinite}
+@keyframes shieldFloat{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-10px) scale(1.02)}}
+@keyframes pulseGlow{0%,100%{opacity:.6}50%{opacity:1}}
+#accueil h1{font-size:26px;letter-spacing:1px;margin:6px 0 8px;text-shadow:0 0 20px #00bfff}
+#accueil h1 span{color:#00bfff}
+.subtitle{color:#aab7ca;line-height:1.5;margin-bottom:20px}
+.auth-box{width:100%;max-width:380px;background:rgba(10,25,47,.88);border:1px solid #1e3a5f;border-radius:16px;padding:20px;backdrop-filter:blur(8px);box-shadow:0 20px 50px rgba(0,0,0,.5)}
+.auth-box input{width:100%;padding:13px 14px;margin-bottom:10px;border-radius:10px;border:1px solid #30435a;background:#0a1526;color:#fff;font-size:15px;outline:none}
+.auth-box input:focus{border-color:#00bfff;box-shadow:0 0 0 2px rgba(0,191,255,.3)}
+.auth-box button{width:100%;padding:13px;border:none;border-radius:10px;font-weight:700;margin-top:6px;font-size:14px}
+#startBtn{background:linear-gradient(90deg,#00bfff,#0077ff);color:#fff}
+#loginBtn{background:#fff;color:#020617;display:none}
+#switchMode,#forgotPassword{background:transparent;color:#7dd3fc;font-size:13px}
+#authMessage{min-height:20px;font-size:13px;margin-top:10px;color:#aab7ca}
+
+/* ===== APP CHAT ===== */
+#app{display:none;flex-direction:column;height:100vh;max-width:900px;margin:0 auto}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;background:#0a1526;border-bottom:1px solid #1e3a5f}
+header .brand{display:flex;align-items:center;gap:10px;font-weight:800}
+header .brand img{width:38px;height:38px;border-radius:50%;object-fit:cover;box-shadow:0 0 12px #00bfff}
+#status{font-size:12px;color:#aab7ca;padding:8px 16px}
+#chat{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:80%;padding:11px 14px;border-radius:14px;line-height:1.5;font-size:15px;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:#0077ff}
+.msg.jarvis{align-self:flex-start;background:#14243a;border:1px solid #1e3a5f}
+.msg.jarvis img.generated-image{max-width:100%;border-radius:10px;margin-top:6px}
+#typing{display:none;padding:0 16px;color:#7dd3fc;font-size:13px}
+#preview{display:none;gap:8px;padding:8px 16px;flex-wrap:wrap}
+.preview-item{position:relative;background:#14243a;border-radius:10px;padding:4px}
+#inputBar{display:flex;gap:8px;padding:12px;align-items:flex-end;background:#0a1526;border-top:1px solid #1e3a5f}
+#input{flex:1;resize:none;height:44px;padding:10px 12px;border-radius:12px;border:1px solid #30435a;background:#020617;color:#fff;font-size:15px;outline:none}
+#send,#attach,#mic,#stickerBtn,#voiceToggle{padding:10px 12px;border-radius:12px;border:1px solid #30435a;background:#14243a;color:#fff}
+#send{background:#00bfff;color:#020617;font-weight:700}
+#stickers{display:none;flex-wrap:wrap;gap:4px;padding:10px;background:#0a1526;border-top:1px solid #1e3a5f}
+#logoutBtn{padding:8px 12px;border-radius:20px;background:#14243a;color:#fff;border:1px solid #30435a}
+@media(max-width:600px){.shield-wrap{width:230px}#accueil h1{font-size:22px}.msg{max-width:92%}}
+</style>
+</head>
+<body>
+
+<!-- ===== ACCUEIL SHIELD 3D ===== -->
+<div id="accueil">
+  <div class="shield-wrap">
+    <img class="logo shield-3d" src="Neuralos -jarvis shield 3D.png" alt="NeuralOS JARVIS Shield 3D" onerror="this.src='jarvis.jpg';this.onerror=null;">
+    <div class="shield-glow"></div>
+  </div>
+  <h1>NEURALOS - <span>JARVIS SHIELD 3D</span></h1>
+  <p class="subtitle">Bienvenue dans votre espace intelligent.<br>Connectez-vous ou créez votre compte.</p>
+  <div class="auth-box">
+    <input id="firstName" type="text" placeholder="Votre prénom" autocomplete="given-name" maxlength="50">
+    <input id="lastName" type="text" placeholder="Votre nom" autocomplete="family-name" maxlength="50">
+    <input id="email" type="email" placeholder="Adresse e-mail" autocomplete="email" required>
+    <input id="password" type="password" placeholder="Mot de passe (8 caractères minimum)" autocomplete="new-password" minlength="8" required>
+    <input id="confirmPassword" type="password" placeholder="Confirmer le mot de passe" autocomplete="new-password">
+    <button id="startBtn" type="button">CRÉER MON COMPTE</button>
+    <button id="loginBtn" type="button">SE CONNECTER</button>
+    <button id="switchMode" type="button">Passer à la connexion</button>
+    <button id="forgotPassword" type="button">Mot de passe oublié ?</button>
+    <p id="authMessage" role="status" aria-live="polite"></p>
+  </div>
+</div>
+
+<!-- ===== APP ===== -->
+<div id="app">
+  <header>
+    <div class="brand"><img src="Neuralos -jarvis shield 3D.png" onerror="this.src='jarvis.jpg';this.onerror=null;" alt="Shield"><span>NEURALOS JARVIS SHIELD 3D</span></div>
+    <button id="logoutBtn" type="button">Déconnexion</button>
+  </header>
+  <div id="status">● Système prêt</div>
+  <div id="chat"></div>
+  <div id="typing">● JARVIS écrit...</div>
+  <div id="preview"></div>
+  <div id="stickers"></div>
+  <div id="inputBar">
+    <button id="attach" type="button">📎</button>
+    <button id="stickerBtn" type="button">😀</button>
+    <textarea id="input" placeholder="Parle à JARVIS SHIELD..."></textarea>
+    <button id="mic" type="button">🎤</button>
+    <button id="voiceToggle" type="button">🔇 Vocal OFF</button>
+    <button id="send" type="button">Envoyer</button>
+  </div>
+  <input id="fileInput" type="file" multiple hidden>
+</div>
