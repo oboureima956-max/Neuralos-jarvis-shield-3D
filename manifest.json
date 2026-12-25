@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "NeuralOS - JARVIS AI Shield 3D",
+  "short_name": "NeuralOS JARVIS",
+  "description": "Assistant intelligent NeuralOS avec JARVIS AI, interface Shield 3D et Cerbere 8.",
+  "lang": "fr",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#080d19",
+  "theme_color": "#080d19",
+  "icons": [
+    {
+      "src": "/neuralos-jarvis-shield-3D.png",
+      "sizes": "any",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
