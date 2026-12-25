@@ -1,0 +1,13 @@
+{
+  "name": "neuralos-jarvis-shield-3d",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "NeuralOS JARVIS AI Shield 3D",
+  "engines": {
+    "node": "22.x"
+  },
+  "dependencies": {
+    "@google/genai": "1.29.0"
+  }
+}
