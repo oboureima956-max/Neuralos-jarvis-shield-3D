@@ -1,0 +1,1134 @@
+// =========================================================
+// NEURALOS — JARVIS SHIELD 3D
+// FRONTEND ENGINE
+// PARTIE 1/2
+// =========================================================
+
+// ---------------------------------------------------------
+// 1. CONFIGURATION GENERALE
+// ---------------------------------------------------------
+
+const CONFIG = Object.freeze({
+
+  appName: "NEURALOS JARVIS SHIELD 3D",
+
+  version: "3.0.0",
+
+  chatEndpoint: "/api/Neuralos/chat",
+
+  imageEndpoint: "/api/Neuralos/images",
+
+  maxFileSize: 10 * 1024 * 1024,
+
+  maxFiles: 5,
+
+  maxHistory: 20,
+
+  maxMessageLength: 12000,
+
+  requestTimeout: 90000
+
+});
+
+
+// ---------------------------------------------------------
+// 2. INITIALISATION FIREBASE
+// ---------------------------------------------------------
+
+const firebaseReady =
+  typeof firebaseConfig !== "undefined" &&
+  typeof firebaseConfig.apiKey === "string" &&
+  firebaseConfig.apiKey.trim().length > 0 &&
+  firebaseConfig.apiKey !== "VOTRE_API_KEY" &&
+  typeof firebaseConfig.projectId === "string" &&
+  firebaseConfig.projectId.trim().length > 0 &&
+  typeof firebaseConfig.authDomain === "string" &&
+  firebaseConfig.authDomain.trim().length > 0;
+
+let auth = null;
+let firebaseInitError = null;
+
+if (firebaseReady) {
+  try {
+
+    const firebaseApp = initializeApp(firebaseConfig);
+
+    auth = getAuth(firebaseApp);
+
+    console.log(
+      "NEURALOS — Firebase initialisé"
+    );
+
+  } catch (error) {
+
+    firebaseInitError = error;
+
+    console.error(
+      "NEURALOS — Erreur Firebase :",
+      error
+    );
+
+  }
+}
+
+
+// ---------------------------------------------------------
+// 3. VARIABLES CENTRALES
+// ---------------------------------------------------------
+
+let user = null;
+
+let history = [];
+
+let attachments = [];
+
+let recognition = null;
+
+let listening = false;
+
+let voiceEnabled = false;
+
+let busy = false;
+
+let authBusy = false;
+
+let authMode = "signup";
+
+let activeRequest = null;
+
+
+// ---------------------------------------------------------
+// 4. ELEMENTS DE L'INTERFACE
+// ---------------------------------------------------------
+
+const $ = id => document.getElementById(id);
+
+const accueil = $("accueil");
+
+const app = $("app");
+
+const chat = $("chat");
+
+const input = $("input");
+
+const status = $("status");
+
+const typing = $("typing");
+
+const preview = $("preview");
+
+const fileInput = $("fileInput");
+
+const mic = $("mic");
+
+const authMessage = $("authMessage");
+
+const startBtn = $("startBtn");
+
+const loginBtn = $("loginBtn");
+
+const switchModeBtn = $("switchMode");
+
+const forgotBtn = $("forgotPassword");
+
+
+// ---------------------------------------------------------
+// 5. MESSAGES D'AUTHENTIFICATION
+// ---------------------------------------------------------
+
+function showAuthMessage(message, type = "") {
+
+  if (!authMessage) return;
+
+  authMessage.textContent = message;
+
+  authMessage.style.color =
+    type === "error"
+      ? "#ff6175"
+      : type === "success"
+      ? "#55dfaa"
+      : "#aab7ca";
+}
+
+
+function friendlyAuthError(error) {
+
+  const messages = {
+
+    "auth/email-already-in-use":
+      "Cette adresse possède déjà un compte.",
+
+    "auth/invalid-email":
+      "Adresse e-mail invalide.",
+
+    "auth/weak-password":
+      "Mot de passe trop faible.",
+
+    "auth/invalid-credential":
+      "E-mail ou mot de passe incorrect.",
+
+    "auth/wrong-password":
+      "Mot de passe incorrect.",
+
+    "auth/user-not-found":
+      "Aucun compte trouvé.",
+
+    "auth/user-disabled":
+      "Ce compte a été désactivé.",
+
+    "auth/too-many-requests":
+      "Trop de tentatives. Réessayez plus tard.",
+
+    "auth/network-request-failed":
+      "Erreur réseau. Vérifiez votre connexion.",
+
+    "auth/operation-not-allowed":
+      "Activez E-mail/Mot de passe dans Firebase.",
+
+    "auth/unauthorized-domain":
+      "Ajoutez neuralos-jarvis-shield-3d-active.vercel.app aux domaines autorisés Firebase.",
+
+    "auth/invalid-api-key":
+      "Clé Firebase Web invalide.",
+
+    "auth/api-key-not-valid.-please-pass-a-valid-api-key.":
+      "La clé Firebase Web n'est pas valide.",
+
+    "auth/popup-blocked":
+      "La fenêtre de connexion a été bloquée.",
+
+    "auth/requires-recent-login":
+      "Veuillez vous reconnecter."
+
+  };
+
+  return (
+    messages[error?.code] ||
+    error?.message ||
+    "Une erreur d'authentification est survenue."
+  );
+}
+
+
+// ---------------------------------------------------------
+// 6. MODES INSCRIPTION / CONNEXION
+// ---------------------------------------------------------
+
+function setAuthMode(mode) {
+
+  authMode = mode;
+
+  const signup = mode === "signup";
+
+  if ($("firstName"))
+    $("firstName").style.display =
+      signup ? "block" : "none";
+
+  if ($("lastName"))
+    $("lastName").style.display =
+      signup ? "block" : "none";
+
+  if ($("confirmPassword"))
+    $("confirmPassword").style.display =
+      signup ? "block" : "none";
+
+  if (startBtn)
+    startBtn.style.display =
+      signup ? "block" : "none";
+
+  if (loginBtn)
+    loginBtn.style.display =
+      signup ? "none" : "block";
+
+  if (forgotBtn)
+    forgotBtn.style.display =
+      signup ? "none" : "block";
+
+  if (switchModeBtn) {
+
+    switchModeBtn.textContent =
+      signup
+        ? "Déjà un compte ? Se connecter"
+        : "Créer un nouveau compte";
+  }
+
+  showAuthMessage("");
+}
+
+
+if (switchModeBtn) {
+
+  switchModeBtn.onclick = () => {
+
+    setAuthMode(
+      authMode === "signup"
+        ? "login"
+        : "signup"
+    );
+  };
+}
+
+
+// ---------------------------------------------------------
+// 7. CREATION DE COMPTE FIREBASE
+// ---------------------------------------------------------
+
+if (startBtn) {
+
+  startBtn.onclick = async () => {
+
+    if (!auth || authBusy) return;
+
+    const firstName =
+      $("firstName").value.trim();
+
+    const lastName =
+      $("lastName").value.trim();
+
+    const email =
+      $("email").value.trim().toLowerCase();
+
+    const password =
+      $("password").value;
+
+    const confirm =
+      $("confirmPassword").value;
+
+    if (!firstName || !lastName || !email) {
+
+      showAuthMessage(
+        "Veuillez renseigner prénom, nom et e-mail.",
+        "error"
+      );
+
+      return;
+    }
+
+    if (password.length < 8) {
+
+      showAuthMessage(
+        "Le mot de passe doit contenir au moins 8 caractères.",
+        "error"
+      );
+
+      return;
+    }
+
+    if (password !== confirm) {
+
+      showAuthMessage(
+        "Les mots de passe ne correspondent pas.",
+        "error"
+      );
+
+      return;
+    }
+
+    authBusy = true;
+
+    startBtn.disabled = true;
+
+    showAuthMessage(
+      "Création de votre compte NeuralOS..."
+    );
+
+    let createdUser = null;
+
+    try {
+
+      const credential =
+        await createUserWithEmailAndPassword(
+          auth,
+          email,
+          password
+        );
+
+      createdUser = credential.user;
+
+      await updateProfile(createdUser, {
+
+        displayName:
+          firstName + " " + lastName
+      });
+
+      await sendEmailVerification(createdUser);
+
+      await signOut(auth);
+
+      $("password").value = "";
+
+      $("confirmPassword").value = "";
+
+      setAuthMode("login");
+
+      showAuthMessage(
+        "Compte créé ! Vérifiez votre e-mail avant de vous connecter.",
+        "success"
+      );
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — Inscription :",
+        error
+      );
+
+      if (createdUser) {
+
+        showAuthMessage(
+          "Le compte a été créé, mais une étape de configuration ou d'envoi de vérification a échoué. Essayez de vous connecter pour recevoir un nouveau lien.",
+          "error"
+        );
+
+      } else {
+
+        showAuthMessage(
+          friendlyAuthError(error),
+          "error"
+        );
+      }
+
+    } finally {
+
+      authBusy = false;
+
+      startBtn.disabled = false;
+    }
+  };
+}
+
+
+// ---------------------------------------------------------
+// 8. CONNEXION FIREBASE
+// ---------------------------------------------------------
+
+if (loginBtn) {
+
+  loginBtn.onclick = async () => {
+
+    if (!auth || authBusy) return;
+
+    const email =
+      $("email").value.trim().toLowerCase();
+
+    const password =
+      $("password").value;
+
+    if (!email || !password) {
+
+      showAuthMessage(
+        "Saisissez votre e-mail et votre mot de passe.",
+        "error"
+      );
+
+      return;
+    }
+
+    authBusy = true;
+
+    loginBtn.disabled = true;
+
+    showAuthMessage(
+      "Connexion à NeuralOS..."
+    );
+
+    try {
+
+      const credential =
+        await signInWithEmailAndPassword(
+          auth,
+          email,
+          password
+        );
+
+      await credential.user.reload();
+
+      if (!credential.user.emailVerified) {
+
+        let verificationSent = false;
+
+        try {
+
+          await sendEmailVerification(
+            credential.user
+          );
+
+          verificationSent = true;
+
+        } catch (verificationError) {
+
+          console.error(
+            "NEURALOS — Vérification :",
+            verificationError
+          );
+        }
+
+        await signOut(auth);
+
+        showAuthMessage(
+
+          verificationSent
+            ? "Votre e-mail n'est pas encore vérifié. Un nouveau lien a été envoyé."
+            : "Votre e-mail n'est pas encore vérifié. Impossible d'envoyer un nouveau lien pour le moment.",
+
+          "error"
+        );
+
+        return;
+      }
+
+      $("password").value = "";
+
+      showAuthMessage(
+        "Connexion réussie.",
+        "success"
+      );
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — Connexion :",
+        error
+      );
+
+      showAuthMessage(
+        friendlyAuthError(error),
+        "error"
+      );
+
+    } finally {
+
+      authBusy = false;
+
+      loginBtn.disabled = false;
+    }
+  };
+}
+
+
+// ---------------------------------------------------------
+// 9. REINITIALISATION DU MOT DE PASSE
+// ---------------------------------------------------------
+
+if (forgotBtn) {
+
+  forgotBtn.onclick = async () => {
+
+    if (!auth || authBusy) return;
+
+    const email =
+      $("email").value.trim().toLowerCase();
+
+    if (!email) {
+
+      showAuthMessage(
+        "Saisissez votre adresse e-mail.",
+        "error"
+      );
+
+      return;
+    }
+
+    authBusy = true;
+
+    forgotBtn.disabled = true;
+
+    try {
+
+      await sendPasswordResetEmail(
+        auth,
+        email
+      );
+
+      showAuthMessage(
+        "Si un compte existe, un e-mail de réinitialisation a été envoyé.",
+        "success"
+      );
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — Réinitialisation :",
+        error
+      );
+
+      showAuthMessage(
+        friendlyAuthError(error),
+        "error"
+      );
+
+    } finally {
+
+      authBusy = false;
+
+      forgotBtn.disabled = false;
+    }
+  };
+}
+
+
+// ---------------------------------------------------------
+// 10. ETAT DE LA SESSION FIREBASE
+// ---------------------------------------------------------
+
+if (auth) {
+
+  onAuthStateChanged(auth, firebaseUser => {
+
+    if (firebaseUser && firebaseUser.emailVerified) {
+
+      user = firebaseUser;
+
+      if (accueil)
+        accueil.style.display = "none";
+
+      if (app)
+        app.style.display = "flex";
+
+      const name =
+        firebaseUser.displayName ||
+        firebaseUser.email ||
+        "Utilisateur";
+
+      setStatus("● Connecté : " + name);
+
+      if (chat && !chat.dataset.initialized) {
+
+        addMessage(
+          "Bonjour " + name +
+          " ! Je suis JARVIS SHIELD 3D, ton assistant NeuralOS. " +
+          "Pose-moi tes questions ou demande-moi de créer une image.",
+          "jarvis"
+        );
+
+        chat.dataset.initialized = "true";
+      }
+
+      if (input) input.focus();
+
+    } else {
+
+      user = null;
+
+      if (accueil)
+        accueil.style.display = "flex";
+
+      if (app)
+        app.style.display = "none";
+    }
+
+  }, error => {
+
+    console.error(
+      "NEURALOS — Session Firebase :",
+      error
+    );
+
+    showAuthMessage(
+      friendlyAuthError(error),
+      "error"
+    );
+  });
+
+} else {
+
+  showAuthMessage(
+
+    firebaseInitError
+      ? friendlyAuthError(firebaseInitError)
+      : "Configuration Firebase Web manquante ou incomplète.",
+
+    "error"
+  );
+
+  if (startBtn) startBtn.disabled = true;
+
+  if (loginBtn) loginBtn.disabled = true;
+}
+
+
+// ---------------------------------------------------------
+// 11. DECONNEXION SECURISEE
+// ---------------------------------------------------------
+
+if ($("logoutBtn")) {
+
+  $("logoutBtn").onclick = async () => {
+
+    if (!auth) return;
+
+    try {
+
+      if (activeRequest)
+        activeRequest.abort();
+
+      stopListening();
+
+      stopSpeaking();
+
+      await signOut(auth);
+
+      history = [];
+
+      attachments = [];
+
+      busy = false;
+
+      if (chat) {
+
+        chat.replaceChildren();
+
+        chat.dataset.initialized = "";
+      }
+
+      if (input) {
+
+        input.value = "";
+
+        input.style.height = "44px";
+      }
+
+      updatePreview();
+
+      showTyping(false);
+
+      setAuthMode("login");
+
+      setStatus("● Déconnecté");
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — Déconnexion :",
+        error
+      );
+
+      alert(
+        "Impossible de fermer la session."
+      );
+    }
+  };
+}
+
+
+// ---------------------------------------------------------
+// 12. AFFICHAGE DES MESSAGES
+// ---------------------------------------------------------
+
+function addMessage(content, role) {
+
+  if (!chat) return null;
+
+  const element =
+    document.createElement("div");
+
+  element.className =
+    "msg " + role;
+
+  // Empêche l'injection de HTML
+  element.textContent =
+    String(content ?? "");
+
+  chat.appendChild(element);
+
+  chat.scrollTop =
+    chat.scrollHeight;
+
+  return element;
+}
+
+
+function setStatus(message) {
+
+  if (status)
+    status.textContent = message;
+}
+
+
+function showTyping(visible) {
+
+  if (typing)
+    typing.style.display =
+      visible ? "block" : "none";
+}
+
+
+// ---------------------------------------------------------
+// 13. AFFICHAGE SECURISE DES IMAGES
+// ---------------------------------------------------------
+
+function addImage(source, role = "jarvis") {
+
+  if (!chat || typeof source !== "string") {
+
+    return false;
+  }
+
+  let safeSource = null;
+
+  const isBase64Image =
+    /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i
+      .test(source);
+
+  if (isBase64Image) {
+
+    safeSource =
+      source.replace(/\s/g, "");
+
+  } else {
+
+    try {
+
+      const url =
+        new URL(source, location.origin);
+
+      const isLocalHttp =
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1"]
+          .includes(url.hostname);
+
+      if (
+        url.protocol === "https:" ||
+        isLocalHttp
+      ) {
+
+        safeSource = url.href;
+      }
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — URL image invalide :",
+        error
+      );
+
+      return false;
+    }
+  }
+
+  if (!safeSource) return false;
+
+  const container =
+    document.createElement("div");
+
+  container.className =
+    "msg " + role;
+
+  const image =
+    document.createElement("img");
+
+  image.alt =
+    "Image générée par JARVIS SHIELD 3D";
+
+  image.className =
+    "generated-image";
+
+  image.loading = "lazy";
+
+  image.style.maxWidth = "100%";
+
+  image.style.borderRadius = "12px";
+
+  image.onerror = () => {
+
+    image.alt =
+      "Impossible de charger l'image.";
+
+    console.error(
+      "NEURALOS — Chargement image impossible."
+    );
+  };
+
+  image.src = safeSource;
+
+  container.appendChild(image);
+
+  chat.appendChild(container);
+
+  chat.scrollTop =
+    chat.scrollHeight;
+
+  return true;
+}
+
+
+// ---------------------------------------------------------
+// 14. SYNTHESE VOCALE
+// ---------------------------------------------------------
+
+function stopSpeaking() {
+
+  if ("speechSynthesis" in window) {
+
+    window.speechSynthesis.cancel();
+  }
+}
+
+
+function speak(message) {
+
+  if (
+    !voiceEnabled ||
+    !("speechSynthesis" in window)
+  ) return;
+
+  stopSpeaking();
+
+  const utterance =
+    new SpeechSynthesisUtterance(
+      String(message).slice(0, 12000)
+    );
+
+  utterance.lang = "fr-FR";
+
+  utterance.rate = 1;
+
+  utterance.pitch = 1;
+
+  utterance.onend = () => {
+
+    if (!busy)
+      setStatus("● Système prêt");
+  };
+
+  utterance.onerror = error => {
+
+    console.error(
+      "NEURALOS — Synthèse vocale :",
+      error
+    );
+  };
+
+  window.speechSynthesis.speak(
+    utterance
+  );
+}
+
+
+if ($("voiceToggle")) {
+
+  $("voiceToggle").onclick = () => {
+
+    voiceEnabled = !voiceEnabled;
+
+    $("voiceToggle").textContent =
+      voiceEnabled
+        ? "🔊 Vocal ON"
+        : "🔇 Vocal OFF";
+
+    if (!voiceEnabled)
+      stopSpeaking();
+  };
+}
+
+
+// ---------------------------------------------------------
+// 15. TOKEN FIREBASE SECURISE
+// ---------------------------------------------------------
+
+async function getAuthHeaders() {
+
+  if (!user) {
+
+    throw new Error(
+      "Vous devez être connecté."
+    );
+  }
+
+  const token =
+    await user.getIdToken();
+
+  return {
+
+    "Content-Type": "application/json",
+
+    "Authorization": "Bearer " + token
+
+  };
+}
+
+
+// ---------------------------------------------------------
+// 16. LECTURE DES ERREURS REELLES DU SERVEUR
+// ---------------------------------------------------------
+
+function getServerError(data, rawText, statusCode) {
+
+  let detail = "";
+
+  if (data && typeof data === "object") {
+
+    const candidates = [
+
+      data.details,
+
+      data.error?.message,
+
+      data.error?.details,
+
+      data.error,
+
+      data.message,
+
+      data.reason
+
+    ];
+
+    for (const candidate of candidates) {
+
+      if (
+        typeof candidate === "string" &&
+        candidate.trim()
+      ) {
+
+        detail = candidate.trim();
+
+        break;
+      }
+    }
+  }
+
+  if (!detail && typeof rawText === "string") {
+
+    const trimmed = rawText.trim();
+
+    const looksLikeHTML =
+      /<!doctype|<html/i.test(trimmed);
+
+    if (!looksLikeHTML)
+      detail = trimmed.slice(0, 600);
+  }
+
+  if (!detail) {
+
+    detail =
+
+      statusCode === 404
+        ? "Endpoint API introuvable."
+
+      : statusCode === 413
+        ? "La requête est trop volumineuse."
+
+      : statusCode === 429
+        ? "Quota ou limite de requêtes atteint."
+
+      : statusCode === 500
+        ? "Erreur interne du serveur."
+
+      : "Erreur inconnue du serveur.";
+  }
+
+  return "HTTP " + statusCode + " — " + detail;
+}
+
+
+// ---------------------------------------------------------
+// 17. COMMUNICATION HTTP CENTRALISEE
+// ---------------------------------------------------------
+
+async function postJSON(endpoint, payload) {
+
+  const headers =
+    await getAuthHeaders();
+
+  const controller =
+    new AbortController();
+
+  activeRequest = controller;
+
+  const timeout = setTimeout(
+    () => controller.abort(),
+    CONFIG.requestTimeout
+  );
+
+  try {
+
+    const response = await fetch(endpoint, {
+
+      method: "POST",
+
+      headers: headers,
+
+      body: JSON.stringify(payload),
+
+      signal: controller.signal
+
+    });
+
+    const rawText =
+      await response.text();
+
+    let data = null;
+
+    try {
+
+      data = rawText
+        ? JSON.parse(rawText)
+        : null;
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — Réponse non JSON :",
+        rawText.slice(0, 500)
+      );
+    }
+
+    if (!response.ok) {
+
+      console.error(
+
+        "NEURALOS — Erreur API",
+
+        {
+
+          endpoint: endpoint,
+
+          status: response.status,
+
+          response: data
+
+        }
+      );
+
+      throw new Error(
+        getServerError(
+          data,
+          rawText,
+          response.status
+        )
+      );
+    }
+
+    if (data === null) {
+
+      throw new Error(
+        "Le serveur a retourné une réponse vide ou non JSON."
+      );
+    }
+
+    return data;
+
+  } catch (error) {
+
+    if (error.name === "AbortError") {
+
+      throw new Error(
+        "Requête annulée ou délai serveur dépassé."
+      );
+    }
+
+    if (error instanceof TypeError) {
+
+      throw new Error(
+        "Serveur inaccessible. Vérifiez la connexion réseau."
+      );
+    }
+
+    throw error;
+
+  } finally {
+
+    clearTimeout(timeout);
+
+    if (activeRequest === con
