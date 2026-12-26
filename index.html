@@ -1494,3 +1494,957 @@ $("logoutBtn").onclick = async () => {
     applySession(auth.currentUser);
   }
 };
+/* =====================================================
+   15. AFFICHAGE DES MESSAGES
+   ===================================================== */
+
+function addMessage(content, role = "jarvis") {
+
+  if (!chat) return null;
+
+  const element =
+    document.createElement("div");
+
+  element.className =
+    "msg " + role;
+
+  element.textContent =
+    String(content ?? "");
+
+  chat.appendChild(element);
+
+  chat.scrollTop = chat.scrollHeight;
+
+  return element;
+}
+
+/* =====================================================
+   16. AFFICHAGE SECURISE DES IMAGES
+   ===================================================== */
+
+function addImage(source, role = "jarvis") {
+
+  if (!chat || typeof source !== "string") {
+    return false;
+  }
+
+  let safeSource = null;
+
+  const base64Pattern =
+    /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i;
+
+  if (base64Pattern.test(source)) {
+
+    safeSource =
+      source.replace(/\s/g, "");
+
+  } else {
+
+    try {
+
+      const url =
+        new URL(source, location.origin);
+
+      const localDevelopment =
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1"]
+          .includes(url.hostname);
+
+      if (
+        url.protocol === "https:" ||
+        localDevelopment
+      ) {
+
+        safeSource = url.href;
+      }
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — URL image invalide :",
+        error
+      );
+
+      return false;
+    }
+  }
+
+  if (!safeSource) return false;
+
+  const container =
+    document.createElement("div");
+
+  container.className =
+    "msg " + role;
+
+  const image =
+    document.createElement("img");
+
+  image.alt =
+    "Image générée par JARVIS SHIELD 3D";
+
+  image.className =
+    "generated-image";
+
+  image.loading = "lazy";
+
+  image.onerror = () => {
+
+    image.alt =
+      "Impossible de charger l'image.";
+
+  };
+
+  image.src = safeSource;
+
+  container.appendChild(image);
+
+  chat.appendChild(container);
+
+  chat.scrollTop = chat.scrollHeight;
+
+  return true;
+}
+
+/* =====================================================
+   17. SYNTHESE VOCALE
+   ===================================================== */
+
+function stopSpeaking() {
+
+  if ("speechSynthesis" in window) {
+
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speak(message) {
+
+  if (
+    !voiceEnabled ||
+    !("speechSynthesis" in window)
+  ) {
+
+    return;
+  }
+
+  stopSpeaking();
+
+  const utterance =
+    new SpeechSynthesisUtterance(
+
+      String(message).slice(0, 12000)
+
+    );
+
+  utterance.lang = "fr-FR";
+
+  utterance.rate = 1;
+
+  utterance.pitch = 1;
+
+  utterance.onend = () => {
+
+    if (!busy && user) {
+
+      setStatus("● Système prêt");
+    }
+  };
+
+  utterance.onerror = error => {
+
+    console.warn(
+      "NEURALOS — Synthèse vocale :",
+      error
+    );
+  };
+
+  window.speechSynthesis.speak(
+    utterance
+  );
+}
+
+voiceToggle.onclick = () => {
+
+  voiceEnabled = !voiceEnabled;
+
+  voiceToggle.textContent =
+
+    voiceEnabled
+
+      ? "🔊 Vocal ON"
+
+      : "🔇 Vocal OFF";
+
+  if (!voiceEnabled) {
+    stopSpeaking();
+  }
+};
+
+/* =====================================================
+   18. TOKEN FIREBASE
+   ===================================================== */
+
+async function getAuthHeaders() {
+
+  if (!user) {
+
+    throw new Error(
+      "Vous devez être connecté."
+    );
+  }
+
+  const token =
+    await user.getIdToken();
+
+  return {
+
+    "Content-Type": "application/json",
+
+    "Authorization": "Bearer " + token
+
+  };
+}
+
+/* =====================================================
+   19. ERREURS DU SERVEUR VERCEL
+   ===================================================== */
+
+function getServerError(
+
+  data,
+  rawText,
+  statusCode
+
+) {
+
+  let detail = "";
+
+  if (data && typeof data === "object") {
+
+    const candidates = [
+
+      data.details,
+
+      data.error?.message,
+
+      data.error?.details,
+
+      data.error,
+
+      data.message,
+
+      data.reason
+
+    ];
+
+    for (const candidate of candidates) {
+
+      if (
+
+        typeof candidate === "string" &&
+
+        candidate.trim()
+
+      ) {
+
+        detail = candidate.trim();
+
+        break;
+      }
+    }
+  }
+
+  if (
+    !detail &&
+    typeof rawText === "string"
+  ) {
+
+    const trimmed = rawText.trim();
+
+    if (
+      !/<!doctype|<html/i.test(trimmed)
+    ) {
+
+      detail = trimmed.slice(0, 600);
+    }
+  }
+
+  if (!detail) {
+
+    const messages = {
+
+      400:
+        "Requête invalide.",
+
+      401:
+        "Authentification refusée.",
+
+      403:
+        "Accès refusé.",
+
+      404:
+        "Route API introuvable. Vérifiez les fichiers et chemins dans Vercel.",
+
+      413:
+        "La requête est trop volumineuse.",
+
+      429:
+        "Quota ou limite de requêtes atteint.",
+
+      500:
+        "Erreur interne du serveur.",
+
+      502:
+        "Réponse invalide du serveur.",
+
+      503:
+        "Service temporairement indisponible.",
+
+      504:
+        "Délai maximal du serveur dépassé."
+
+    };
+
+    detail =
+      messages[statusCode] ||
+      "Erreur inconnue du serveur.";
+  }
+
+  return "HTTP " + statusCode +
+    " — " + detail;
+}
+
+/* =====================================================
+   20. MOTEUR DE COMMUNICATION API
+   ===================================================== */
+
+async function postJSON(endpoint, payload) {
+
+  const controller =
+    new AbortController();
+
+  const currentRequest =
+    ++requestVersion;
+
+  activeRequest = controller;
+
+  let timedOut = false;
+
+  const timeout = setTimeout(() => {
+
+    timedOut = true;
+
+    controller.abort();
+
+  }, CONFIG.requestTimeout);
+
+  try {
+
+    const headers =
+      await getAuthHeaders();
+
+    if (controller.signal.aborted) {
+
+      throw new DOMException(
+        "Requête annulée",
+        "AbortError"
+      );
+    }
+
+    const response =
+      await fetch(endpoint, {
+
+        method: "POST",
+
+        headers,
+
+        body: JSON.stringify(payload),
+
+        signal: controller.signal
+
+      });
+
+    const rawText =
+      await response.text();
+
+    let data = null;
+
+    try {
+
+      data = rawText
+        ? JSON.parse(rawText)
+        : null;
+
+    } catch (error) {
+
+      console.error(
+
+        "NEURALOS — Réponse non JSON :",
+
+        rawText.slice(0, 500)
+
+      );
+    }
+
+    if (!response.ok) {
+
+      throw new Error(
+
+        getServerError(
+
+          data,
+
+          rawText,
+
+          response.status
+
+        )
+
+      );
+    }
+
+    if (data === null) {
+
+      throw new Error(
+
+        "Le serveur a retourné une réponse " +
+
+        "vide ou non JSON."
+
+      );
+    }
+
+    return data;
+
+  } catch (error) {
+
+    if (error.name === "AbortError") {
+
+      throw new Error(
+
+        timedOut
+
+          ? "Délai serveur dépassé."
+
+          : "Requête annulée."
+
+      );
+    }
+
+    if (error instanceof TypeError) {
+
+      throw new Error(
+
+        "Serveur inaccessible. " +
+
+        "Vérifiez votre connexion réseau."
+
+      );
+    }
+
+    throw error;
+
+  } finally {
+
+    clearTimeout(timeout);
+
+    if (currentRequest === requestVersion) {
+
+      activeRequest = null;
+    }
+  }
+}
+
+/* =====================================================
+   21. DETECTION DES DEMANDES D'IMAGES
+   ===================================================== */
+
+function isImageRequest(message) {
+
+  const text = String(message || "")
+
+    .toLowerCase()
+
+    .normalize("NFD")
+
+    .replace(/[\u0300-\u036f]/g, "");
+
+  const action =
+
+    /\b(cree|creer|genere|generer|dessine|dessiner|fais|produis|produire|imagine|imager|illustre|realise|fabrique)\b/;
+
+  const visual =
+
+    /\b(image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel|icone|banniere)\b/;
+
+  const direct =
+
+    /^(dessine|dessiner|illustre|imagine)\b/;
+
+  return (
+
+    (action.test(text) && visual.test(text)) ||
+
+    direct.test(text)
+
+  );
+}
+
+/* =====================================================
+   22. REQUETE INTELLIGENCE ARTIFICIELLE
+   ===================================================== */
+
+async function requestAI(
+
+  message,
+
+  sentFiles,
+
+  previousHistory
+
+) {
+
+  const data = await postJSON(
+
+    CONFIG.chatEndpoint,
+
+    {
+
+      message,
+
+      history: previousHistory,
+
+      conversationHistory:
+        previousHistory,
+
+      attachments: sentFiles,
+
+      user: {
+
+        displayName:
+          user?.displayName || "",
+
+        email:
+          user?.email || ""
+
+      }
+
+    }
+
+  );
+
+  const reply =
+
+    typeof data === "string"
+
+      ? data
+
+      : data.reply ||
+
+        data.response ||
+
+        data.text ||
+
+        data.message ||
+
+        data.result?.text ||
+
+        data.reply?.text;
+
+  if (
+    typeof reply !== "string" ||
+    !reply.trim()
+  ) {
+
+    throw new Error(
+
+      "Le serveur n'a retourné " +
+
+      "aucune réponse texte exploitable."
+
+    );
+  }
+
+  return reply;
+}
+
+/* =====================================================
+   23. GENERATION D'IMAGES
+   ===================================================== */
+
+async function generateImage(
+
+  message,
+
+  expectedSession
+
+) {
+
+  const data = await postJSON(
+
+    CONFIG.imageEndpoint,
+
+    {
+
+      prompt: message,
+
+      message,
+
+      user: {
+
+        displayName:
+          user?.displayName || "",
+
+        email:
+          user?.email || ""
+
+      }
+
+    }
+
+  );
+
+  if (expectedSession !== sessionVersion) {
+
+    throw new Error(
+      "Session utilisateur modifiée."
+    );
+  }
+
+  let source = null;
+
+  if (typeof data.image === "string") {
+
+    source = data.image;
+
+  } else if (
+
+    typeof data.image?.url === "string"
+
+  ) {
+
+    source = data.image.url;
+
+  } else if (
+
+    typeof data.image?.data === "string"
+
+  ) {
+
+    source = data.image.data;
+  }
+
+  source =
+
+    source ||
+
+    data.imageUrl ||
+
+    data.url ||
+
+    (data.base64
+
+      ? "data:image/png;base64," +
+        data.base64
+
+      : null);
+
+  const reply =
+
+    data.reply ||
+
+    data.text ||
+
+    data.message ||
+
+    "Voici l'image demandée.";
+
+  if (source && addImage(source)) {
+
+    return String(reply);
+  }
+
+  if (
+    typeof reply === "string" &&
+    reply !== "Voici l'image demandée."
+  ) {
+
+    return reply;
+  }
+
+  throw new Error(
+
+    "Le serveur images n'a retourné " +
+
+    "aucune image exploitable."
+
+  );
+}
+
+/* =====================================================
+   24. HISTORIQUE DES CONVERSATIONS
+   ===================================================== */
+
+function saveHistory(role, content) {
+
+  if (
+
+    role !== "user" &&
+
+    role !== "assistant"
+
+  ) {
+
+    return;
+  }
+
+  if (
+
+    typeof content !== "string" ||
+
+    !content.trim()
+
+  ) {
+
+    return;
+  }
+
+  history.push({
+
+    role,
+
+    content: content.trim()
+
+  });
+
+  if (history.length > CONFIG.maxHistory) {
+
+    history =
+      history.slice(-CONFIG.maxHistory);
+  }
+}
+
+/* =====================================================
+   25. MOTEUR PRINCIPAL JARVIS
+   ===================================================== */
+
+async function sendMessage() {
+
+  if (
+    busy ||
+    readingFiles ||
+    !user ||
+    !input
+  ) {
+
+    return;
+  }
+
+  const message = input.value.trim();
+
+  if (
+    !message &&
+    attachments.length === 0
+  ) {
+
+    return;
+  }
+
+  if (
+    message.length >
+    CONFIG.maxMessageLength
+  ) {
+
+    alert(
+
+      "Message trop long. Maximum : " +
+
+      CONFIG.maxMessageLength +
+
+      " caractères."
+
+    );
+
+    return;
+  }
+
+  const currentUserId = user.uid;
+
+  const currentSession = sessionVersion;
+
+  const currentRun = requestVersion + 1;
+
+  const sentFiles = [...attachments];
+
+  const visibleMessage =
+
+    message || "Fichiers joints";
+
+  const previousHistory = [...history];
+
+  const stillCurrent = () =>
+
+    sessionVersion === currentSession &&
+
+    user?.uid === currentUserId &&
+
+    requestVersion === currentRun;
+
+  addMessage(visibleMessage, "user");
+
+  resetInput();
+
+  attachments = [];
+
+  updatePreview();
+
+  setComposerBusy(true);
+
+  showTyping(true);
+
+  setStatus(
+    "● JARVIS SHIELD réfléchit..."
+  );
+
+  try {
+
+    let answer = "";
+
+    if (isImageRequest(message)) {
+
+      if (sentFiles.length > 0) {
+
+        throw new Error(
+
+          "La modification d'images jointes " +
+
+          "nécessite une prise en charge " +
+
+          "spécifique par images.js."
+
+        );
+      }
+
+      answer = await generateImage(
+
+        message,
+
+        currentSession
+
+      );
+
+    } else {
+
+      answer = await requestAI(
+
+        message,
+
+        sentFiles,
+
+        previousHistory
+
+      );
+    }
+
+    if (!stillCurrent()) return;
+
+    addMessage(answer, "jarvis");
+
+    saveHistory("user", visibleMessage);
+
+    saveHistory("assistant", answer);
+
+    if (voiceEnabled) {
+
+      speak(answer);
+    }
+
+    setStatus("● Système prêt");
+
+  } catch (error) {
+
+    if (!stillCurrent()) return;
+
+    console.error(
+
+      "NEURALOS — Communication IA :",
+
+      error
+
+    );
+
+    addMessage(
+
+      "Problème de communication " +
+
+      "avec le serveur IA.\n\n" +
+
+      "Détail : " +
+
+      (error.message || "Erreur inconnue."),
+
+      "jarvis"
+
+    );
+
+    setStatus("⚠ Erreur de communication");
+
+  } finally {
+
+    if (stillCurrent()) {
+
+      showTyping(false);
+
+      setComposerBusy(false);
+
+      if (input && user) {
+
+        input.focus();
+      }
+    }
+  }
+}
+
+/* =====================================================
+   26. EVENEMENTS D'ENVOI
+   ===================================================== */
+
+sendBtn.onclick = sendMessage;
+
+input.addEventListener("keydown", event => {
+
+  if (
+
+    event.key === "Enter" &&
+
+    !event.shiftKey &&
+
+    !event.isComposing
+
+  ) {
+
+    event.preventDefault();
+
+    sendMessage();
+  }
+});
+
+input.addEventListener("input", () => {
+
+  input.style.height = "44px";
+
+  input.style.height =
+
+    Math.min(input.scrollHeight, 150) +
+
+    "px";
+});
+
+attachBtn.onclick = () => {
+
+  if (!busy && !readingFiles && user) {
+
+    fileInput.click();
+  }
+};
