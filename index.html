@@ -257,3 +257,211 @@ forgotBtn.onclick = async () => {
     authBusy = false; forgotBtn.disabled = false;
   }
 };
+function setStatus(message) { if (status) status.textContent = message; }
+function showTyping(visible) { if (typing) typing.style.display = visible ? "block" : "none"; }
+
+function addMessage(content, role) {
+  if (!chat) return null;
+  const element = document.createElement("div");
+  element.className = "msg " + role;
+  element.textContent = String(content ?? "");
+  chat.appendChild(element);
+  chat.scrollTop = chat.scrollHeight;
+  return element;
+}
+
+function addImage(source, role = "jarvis") {
+  if (!chat || typeof source !== "string") return false;
+  let safeSource = null;
+  if (/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i.test(source)) {
+    safeSource = source.replace(/\s/g, "");
+  } else {
+    try {
+      const url = new URL(source, location.origin);
+      if (url.protocol === "https:" ||
+          (url.protocol === "http:" && ["localhost","127.0.0.1"].includes(url.hostname)))
+        safeSource = url.href;
+    } catch (e) { console.error("NEURALOS - URL image invalide :", e); return false; }
+  }
+  if (!safeSource) return false;
+  const container = document.createElement("div");
+  container.className = "msg " + role;
+  const image = document.createElement("img");
+  image.alt = "Image générée par JARVIS SHIELD 3D";
+  image.className = "generated-image";
+  image.loading = "lazy";
+  image.onerror = () => { image.alt = "Impossible de charger l'image."; };
+  image.src = safeSource;
+  container.appendChild(image);
+  chat.appendChild(container);
+  chat.scrollTop = chat.scrollHeight;
+  return true;
+}
+
+function stopSpeaking() {
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
+function speak(message) {
+  if (!voiceEnabled || !("speechSynthesis" in window)) return;
+  stopSpeaking();
+  const utterance = new SpeechSynthesisUtterance(String(message).slice(0, 12000));
+  utterance.lang = "fr-FR"; utterance.rate = 1; utterance.pitch = 1;
+  utterance.onend = () => { if (!busy) setStatus("● Système prêt"); };
+  window.speechSynthesis.speak(utterance);
+}
+
+$("voiceToggle").onclick = () => {
+  voiceEnabled = !voiceEnabled;
+  $("voiceToggle").textContent = voiceEnabled ? "🔊 Vocal ON" : "🔇 Vocal OFF";
+  if (!voiceEnabled) stopSpeaking();
+};
+
+if (auth) {
+  onAuthStateChanged(auth, firebaseUser => {
+    if (firebaseUser && firebaseUser.emailVerified) {
+      user = firebaseUser;
+      accueil.style.display = "none";
+      app.style.display = "flex";
+      const name = firebaseUser.displayName || firebaseUser.email || "Utilisateur";
+      setStatus("● Connecté : " + name);
+      if (!chat.dataset.initialized) {
+        addMessage("Bonjour " + name + " ! Je suis JARVIS SHIELD 3D, ton assistant NeuralOS. Pose-moi tes questions ou demande-moi de créer une image.", "jarvis");
+        chat.dataset.initialized = "true";
+      }
+      input.focus();
+    } else {
+      user = null;
+      accueil.style.display = "flex";
+      app.style.display = "none";
+    }
+  }, error => {
+    console.error("NEURALOS - Session Firebase :", error);
+    showAuthMessage(friendlyAuthError(error), "error");
+  });
+} else {
+  showAuthMessage(firebaseInitError
+    ? friendlyAuthError(firebaseInitError)
+    : "Configuration Firebase Web manquante ou incomplète.", "error");
+  startBtn.disabled = true;
+  loginBtn.disabled = true;
+}
+
+$("logoutBtn").onclick = async () => {
+  if (!auth) return;
+  try {
+    if (activeRequest) activeRequest.abort();
+    stopListening(); stopSpeaking();
+    await signOut(auth);
+    history = []; attachments = []; busy = false;
+    chat.replaceChildren();
+    chat.dataset.initialized = "";
+    input.value = ""; input.style.height = "44px";
+    updatePreview(); showTyping(false);
+    setAuthMode("login");
+    setStatus("● Déconnecté");
+  } catch (error) {
+    console.error("NEURALOS - Déconnexion :", error);
+    alert("Impossible de fermer la session.");
+  }
+};
+
+async function getAuthHeaders() {
+  if (!user) throw new Error("Vous devez être connecté.");
+  const token = await user.getIdToken();
+  return { "Content-Type": "application/json", "Authorization": "Bearer " + token };
+}
+
+function getServerError(data, rawText, statusCode) {
+  let detail = "";
+  if (data && typeof data === "object") {
+    for (const c of [data.details, data.error?.message, data.error?.details, data.error, data.message, data.reason]) {
+      if (typeof c === "string" && c.trim()) { detail = c.trim(); break; }
+    }
+  }
+  if (!detail && typeof rawText === "string") {
+    const trimmed = rawText.trim();
+    if (!/<!doctype|<html/i.test(trimmed)) detail = trimmed.slice(0, 600);
+  }
+  if (!detail) {
+    detail = statusCode === 404 ? "Endpoint API introuvable. Vérifiez le nom du fichier dans api/Neuralos/."
+      : statusCode === 413 ? "La requête est trop volumineuse."
+      : statusCode === 429 ? "Quota ou limite de requêtes atteint."
+      : statusCode === 500 ? "Erreur interne du serveur."
+      : "Erreur inconnue du serveur.";
+  }
+  return "HTTP " + statusCode + " - " + detail;
+}
+
+async function postJSON(endpoint, payload) {
+  const headers = await getAuthHeaders();
+  const controller = new AbortController();
+  activeRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), CONFIG.requestTimeout);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST", headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const rawText = await response.text();
+    let data = null;
+    try { data = rawText ? JSON.parse(rawText) : null; }
+    catch (e) { console.error("NEURALOS - Réponse non JSON :", rawText.slice(0, 500)); }
+    if (!response.ok)
+      throw new Error(getServerError(data, rawText, response.status));
+    if (data === null)
+      throw new Error("Le serveur a retourné une réponse vide ou non JSON.");
+    return data;
+  } catch (error) {
+    if (error.name === "AbortError")
+      throw new Error("Requête annulée ou délai serveur dépassé.");
+    if (error instanceof TypeError)
+      throw new Error("Serveur inaccessible. Vérifiez la connexion réseau.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (activeRequest === controller) activeRequest = null;
+  }
+}
+
+// ===== SECTIONS 18 A 21 RECONSTRUITES =====
+
+function isImageRequest(message) {
+  const text = String(message || "").toLowerCase();
+  return /(crée|cree|génère|genere|dessine|fais|produis|imagine).{0,30}(image|photo|illustration|dessin|logo|affiche)/
+    .test(text);
+}
+
+async function requestAI(message, sentFiles, previousHistory) {
+  const data = await postJSON(CONFIG.chatEndpoint, {
+    message: message,
+    history: previousHistory,
+    attachments: sentFiles,
+    user: {
+      displayName: user?.displayName || "",
+      email: user?.email || ""
+    }
+  });
+  const reply = data.reply || data.response || data.text;
+  if (!reply) throw new Error("Le serveur n'a retourné aucune réponse texte.");
+  return String(reply);
+}
+
+async function generateImage(message) {
+  const data = await postJSON(CONFIG.imageEndpoint, {
+    prompt: message,
+    message: message,
+    user: {
+      displayName: user?.displayName || "",
+      email: user?.email || ""
+    }
+  });
+  const source = data.image || data.imageUrl || data.url ||
+    (data.base64 ? "data:image/png;base64," + data.base64 : null);
+  if (source && addImage(source)) {
+    return data.reply || data.text || "Voici l'image demandée.";
+  }
+  if (data.reply || data.text) return String(data.reply || data.text);
+  throw new Error("Le serveur images n'a retourné aucune image exploitable.");
+}
