@@ -2448,3 +2448,923 @@ attachBtn.onclick = () => {
     fileInput.click();
   }
 };
+/* =====================================================
+   27. LECTURE DES FICHIERS
+   ===================================================== */
+
+function readFileAsBase64(file) {
+
+  return new Promise((resolve, reject) => {
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+
+      resolve(reader.result);
+    };
+
+    reader.onerror = () => {
+
+      reject(
+
+        new Error(
+
+          "Impossible de lire : " +
+
+          file.name
+
+        )
+
+      );
+    };
+
+    reader.onabort = () => {
+
+      reject(
+
+        new Error("Lecture annulée.")
+
+      );
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+/* =====================================================
+   28. SELECTION DES PIECES JOINTES
+   ===================================================== */
+
+fileInput.onchange = async () => {
+
+  if (
+    readingFiles ||
+    busy ||
+    !user
+  ) {
+
+    fileInput.value = "";
+
+    return;
+  }
+
+  const selectedFiles =
+
+    Array.from(fileInput.files || []);
+
+  const readingSession = sessionVersion;
+
+  readingFiles = true;
+
+  setComposerBusy(false);
+
+  try {
+
+    for (const file of selectedFiles) {
+
+      if (
+
+        sessionVersion !== readingSession ||
+
+        !user
+
+      ) {
+
+        break;
+      }
+
+      if (
+
+        attachments.length >= CONFIG.maxFiles
+
+      ) {
+
+        alert(
+
+          "Maximum : " +
+
+          CONFIG.maxFiles +
+
+          " fichiers."
+
+        );
+
+        break;
+      }
+
+      const estimatedSize =
+
+        Math.ceil(file.size / 3) * 4 + 128;
+
+      const currentSize =
+
+        attachments.reduce(
+
+          (total, item) =>
+
+            total + (item.data?.length || 0),
+
+          0
+
+        );
+
+      if (
+
+        currentSize + estimatedSize >
+
+        CONFIG.maxEncodedAttachments
+
+      ) {
+
+        alert(
+
+          file.name +
+
+          " est trop volumineux.\n\n" +
+
+          "Limite totale : environ 1,5 Mo " +
+
+          "de fichiers originaux par envoi."
+
+        );
+
+        continue;
+      }
+
+      try {
+
+        const base64 =
+
+          await readFileAsBase64(file);
+
+        if (
+
+          sessionVersion !== readingSession ||
+
+          !user
+
+        ) {
+
+          break;
+        }
+
+        attachments.push({
+
+          name: file.name,
+
+          type:
+
+            file.type ||
+
+            "application/octet-stream",
+
+          size: file.size,
+
+          data: base64
+
+        });
+
+        updatePreview();
+
+      } catch (error) {
+
+        console.error(
+
+          "NEURALOS — Fichier :",
+
+          error
+
+        );
+
+        alert(error.message);
+      }
+    }
+
+  } finally {
+
+    readingFiles = false;
+
+    fileInput.value = "";
+
+    updatePreview();
+
+    setComposerBusy(busy);
+  }
+};
+
+/* =====================================================
+   29. APERCU DES PIECES JOINTES
+   ===================================================== */
+
+function updatePreview() {
+
+  if (!preview) return;
+
+  preview.replaceChildren();
+
+  preview.style.display =
+
+    attachments.length
+
+      ? "flex"
+
+      : "none";
+
+  attachments.forEach((file, index) => {
+
+    const item =
+
+      document.createElement("div");
+
+    item.style.cssText =
+
+      "position:relative;" +
+
+      "display:inline-flex;" +
+
+      "align-items:center;" +
+
+      "padding:4px;" +
+
+      "border-radius:8px;" +
+
+      "background:#17233b;" +
+
+      "margin:4px;";
+
+    if (file.type.startsWith("image/")) {
+
+      const image =
+
+        document.createElement("img");
+
+      image.src = file.data;
+
+      image.alt = file.name;
+
+      image.title = file.name;
+
+      image.style.cssText =
+
+        "width:60px;" +
+
+        "height:60px;" +
+
+        "object-fit:cover;" +
+
+        "border-radius:8px;";
+
+      item.appendChild(image);
+
+    } else {
+
+      const label =
+
+        document.createElement("div");
+
+      label.textContent =
+
+        "📄 " + file.name;
+
+      label.title = file.name;
+
+      label.style.cssText =
+
+        "font-size:12px;" +
+
+        "padding:10px;" +
+
+        "color:#cbd5e1;" +
+
+        "max-width:140px;" +
+
+        "overflow:hidden;" +
+
+        "text-overflow:ellipsis;";
+
+      item.appendChild(label);
+    }
+
+    const remove =
+
+      document.createElement("button");
+
+    remove.type = "button";
+
+    remove.textContent = "✕";
+
+    remove.title =
+
+      "Supprimer ce fichier";
+
+    remove.style.cssText =
+
+      "position:absolute;" +
+
+      "top:2px;" +
+
+      "right:2px;" +
+
+      "background:#ff6175;" +
+
+      "color:#fff;" +
+
+      "border:none;" +
+
+      "border-radius:50%;" +
+
+      "width:22px;" +
+
+      "height:22px;" +
+
+      "cursor:pointer;" +
+
+      "font-size:12px;";
+
+    remove.onclick = () => {
+
+      attachments.splice(index, 1);
+
+      updatePreview();
+    };
+
+    item.appendChild(remove);
+
+    preview.appendChild(item);
+  });
+}
+
+/* =====================================================
+   30. MOTEUR STICKERS
+   ===================================================== */
+
+const STICKERS = [
+
+  "😀", "😂", "😍", "🤖", "🧠",
+
+  "⚡", "🔥", "👍", "👏", "🙏",
+
+  "🎉", "💡", "🚀", "❤️", "👋"
+
+];
+
+stickersBox.replaceChildren();
+
+STICKERS.forEach(emoji => {
+
+  const button =
+
+    document.createElement("button");
+
+  button.type = "button";
+
+  button.textContent = emoji;
+
+  button.style.cssText =
+
+    "font-size:24px;" +
+
+    "background:transparent;" +
+
+    "border:none;" +
+
+    "cursor:pointer;" +
+
+    "padding:6px;";
+
+  button.onclick = () => {
+
+    if (busy || !user) return;
+
+    const start =
+
+      input.selectionStart ??
+      input.value.length;
+
+    const end =
+
+      input.selectionEnd ??
+      input.value.length;
+
+    input.setRangeText(
+
+      emoji,
+
+      start,
+
+      end,
+
+      "end"
+
+    );
+
+    input.focus();
+
+    stickersBox.style.display = "none";
+
+    input.dispatchEvent(
+
+      new Event("input")
+
+    );
+  };
+
+  stickersBox.appendChild(button);
+});
+
+stickerBtn.onclick = event => {
+
+  event.stopPropagation();
+
+  if (busy || !user) return;
+
+  stickersBox.style.display =
+
+    stickersBox.style.display === "flex"
+
+      ? "none"
+
+      : "flex";
+};
+
+document.addEventListener("click", event => {
+
+  if (
+
+    !stickersBox.contains(event.target) &&
+
+    event.target !== stickerBtn
+
+  ) {
+
+    stickersBox.style.display = "none";
+  }
+});
+
+/* =====================================================
+   31. ARRET DU MICROPHONE
+   ===================================================== */
+
+let recognitionError = "";
+
+function stopListening() {
+
+  if (recognition) {
+
+    try {
+
+      recognition.stop();
+
+    } catch (error) {
+
+      console.warn(
+
+        "NEURALOS — Arrêt microphone :",
+
+        error
+
+      );
+    }
+  }
+
+  listening = false;
+
+  if (mic) {
+
+    mic.textContent = "🎤";
+
+    mic.classList.remove("listening");
+  }
+
+  if (!busy && user) {
+
+    setStatus("● Système prêt");
+  }
+}
+
+/* =====================================================
+   32. RECONNAISSANCE VOCALE FRANCAISE
+   ===================================================== */
+
+function initRecognition() {
+
+  const SpeechRecognition =
+
+    window.SpeechRecognition ||
+
+    window.webkitSpeechRecognition;
+
+  if (!SpeechRecognition) {
+
+    return null;
+  }
+
+  const recognizer =
+
+    new SpeechRecognition();
+
+  recognizer.lang = "fr-FR";
+
+  recognizer.continuous = false;
+
+  recognizer.interimResults = false;
+
+  recognizer.maxAlternatives = 1;
+
+  recognizer.onstart = () => {
+
+    recognitionError = "";
+
+    listening = true;
+
+    mic.textContent = "🔴";
+
+    mic.classList.add("listening");
+
+    setStatus("● Écoute en cours...");
+  };
+
+  recognizer.onresult = event => {
+
+    const transcript =
+
+      event.results?.[0]?.[0]?.transcript;
+
+    if (
+
+      transcript &&
+
+      user &&
+
+      !busy
+
+    ) {
+
+      input.value =
+
+        (input.value
+
+          ? input.value + " "
+
+          : "") +
+
+        transcript;
+
+      input.focus();
+
+      input.dispatchEvent(
+
+        new Event("input")
+
+      );
+    }
+  };
+
+  recognizer.onerror = event => {
+
+    listening = false;
+
+    mic.textContent = "🎤";
+
+    mic.classList.remove("listening");
+
+    const errors = {
+
+      "not-allowed":
+        "Autorisez l'accès au microphone.",
+
+      "service-not-allowed":
+        "Service vocal non autorisé.",
+
+      "no-speech":
+        "Aucune parole détectée.",
+
+      "audio-capture":
+        "Microphone indisponible.",
+
+      "network":
+        "Erreur réseau de reconnaissance vocale.",
+
+      "language-not-supported":
+        "Langue non prise en charge.",
+
+      "aborted":
+        ""
+
+    };
+
+    recognitionError =
+
+      errors[event.error] ||
+
+      "Erreur de reconnaissance vocale.";
+
+    console.error(
+
+      "NEURALOS — Microphone :",
+
+      event.error
+
+    );
+
+    if (!busy && user && recognitionError) {
+
+      setStatus("⚠ " + recognitionError);
+    }
+  };
+
+  recognizer.onend = () => {
+
+    listening = false;
+
+    mic.textContent = "🎤";
+
+    mic.classList.remove("listening");
+
+    if (!busy && user) {
+
+      setStatus(
+
+        recognitionError
+
+          ? "⚠ " + recognitionError
+
+          : "● Système prêt"
+
+      );
+    }
+  };
+
+  return recognizer;
+}
+
+/* =====================================================
+   33. ACTIVATION DU MICROPHONE
+   ===================================================== */
+
+mic.onclick = () => {
+
+  if (!user) {
+
+    alert("Connecte-toi d'abord.");
+
+    return;
+  }
+
+  if (busy) return;
+
+  if (listening) {
+
+    stopListening();
+
+    return;
+  }
+
+  if (!recognition) {
+
+    recognition = initRecognition();
+  }
+
+  if (!recognition) {
+
+    alert(
+
+      "Votre navigateur ne prend pas " +
+
+      "en charge la reconnaissance vocale."
+
+    );
+
+    return;
+  }
+
+  try {
+
+    recognitionError = "";
+
+    recognition.start();
+
+  } catch (error) {
+
+    console.error(
+
+      "NEURALOS — Démarrage microphone :",
+
+      error
+
+    );
+
+    setStatus(
+
+      "⚠ Impossible de démarrer le microphone."
+
+    );
+  }
+};
+
+/* =====================================================
+   34. VERIFICATION DE L'INTERFACE
+   ===================================================== */
+
+function checkInterface() {
+
+  const requiredIds = [
+
+    "accueil",
+
+    "app",
+
+    "chat",
+
+    "input",
+
+    "status",
+
+    "typing",
+
+    "preview",
+
+    "fileInput",
+
+    "mic",
+
+    "authMessage",
+
+    "startBtn",
+
+    "loginBtn",
+
+    "switchMode",
+
+    "forgotPassword",
+
+    "firstName",
+
+    "lastName",
+
+    "email",
+
+    "password",
+
+    "confirmPassword",
+
+    "logoutBtn",
+
+    "send",
+
+    "attach",
+
+    "voiceToggle",
+
+    "stickerBtn",
+
+    "stickers"
+
+  ];
+
+  const missing =
+
+    requiredIds.filter(id => !$(id));
+
+  if (missing.length > 0) {
+
+    console.error(
+
+      "NEURALOS — Identifiants HTML manquants :",
+
+      missing
+
+    );
+
+    return false;
+  }
+
+  return true;
+}
+
+/* =====================================================
+   35. INITIALISATION NEURALOS
+   ===================================================== */
+
+function initNeuralOS() {
+
+  console.log(
+
+    "========================================"
+
+  );
+
+  console.log(
+
+    CONFIG.appName +
+
+    " — VERSION " +
+
+    CONFIG.version
+
+  );
+
+  console.log(
+
+    "========================================"
+
+  );
+
+  if (!checkInterface()) {
+
+    setStatus(
+
+      "⚠ Interface HTML incomplète"
+
+    );
+
+    return;
+  }
+
+  setAuthMode("signup");
+
+  if (!auth) {
+
+    setStatus(
+
+      "⚠ Firebase non configuré"
+
+    );
+
+    console.error(
+
+      "NEURALOS — Vérifiez firebaseConfig."
+
+    );
+
+    return;
+  }
+
+  setStatus("● Système prêt");
+
+  console.log("Firebase : OK");
+
+  console.log(
+
+    "Chat endpoint :",
+
+    CONFIG.chatEndpoint
+
+  );
+
+  console.log(
+
+    "Image endpoint :",
+
+    CONFIG.imageEndpoint
+
+  );
+
+  console.log(
+
+    "Historique maximal :",
+
+    CONFIG.maxHistory
+
+  );
+
+  console.log(
+
+    "Fichiers maximum :",
+
+    CONFIG.maxFiles
+
+  );
+
+  console.log(
+
+    "Timeout navigateur :",
+
+    CONFIG.requestTimeout,
+
+    "ms"
+
+  );
+
+  console.log(
+
+    "NEURALOS JARVIS SHIELD 3D prêt."
+
+  );
+}
+
+/* =====================================================
+   36. DEMARRAGE DU SYSTEME
+   ===================================================== */
+
+initNeuralOS();
+
+/* =====================================================
+   FIN DU MOTEUR NEURALOS JARVIS SHIELD 3D
+   VERSION 3.0.0
+   ===================================================== */
+
+</script>
+
+</body>
+</html>
