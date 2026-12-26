@@ -51,3 +51,28 @@
   <button id="switchMode" type="button">Déjà un compte ? Se connecter</button>
   <p id="authMessage"></p>
 </section>
+<!-- INTERFACE JARVIS -->
+<main id="app">
+  <div id="topbar">
+    <span id="status">● Système prêt</span>
+    <span>
+      <button id="voiceToggle" type="button">🔇 Vocal OFF</button>
+      <button id="logoutBtn" type="button">Déconnexion</button>
+    </span>
+  </div>
+
+  <div id="chat"></div>
+  <div id="typing">JARVIS SHIELD réfléchit...</div>
+  <div id="preview"></div>
+  <div id="stickers"></div>
+
+  <div id="composer">
+    <button id="attach" type="button" title="Joindre un fichier">📎</button>
+    <button id="stickerBtn" type="button" title="Stickers">😀</button>
+    <textarea id="input" placeholder="Pose ta question à JARVIS..." rows="1"></textarea>
+    <button id="mic" type="button" title="Microphone">🎤</button>
+    <button id="send" type="button" title="Envoyer">➤</button>
+  </div>
+
+  <input id="fileInput" type="file" multiple accept="image/*,.pdf,.txt" style="display:none">
+</main>
