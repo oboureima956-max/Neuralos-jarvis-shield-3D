@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+<meta name="theme-color" content="#020617">
+
+<meta name="description"
+      content="NEURALOS JARVIS AI SHIELD 3D">
+
+<link rel="manifest" href="/manifest.json">
+
+<link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
+
+<link rel="apple-touch-icon" href="/icon-192.png">
+
+<meta name="mobile-web-app-capable" content="yes">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<title>NEURALOS — JARVIS AI SHIELD 3D</title>
+
+<style>
+
+/* =====================================================
+   NEURALOS JARVIS SHIELD 3D
+   STYLE ENGINE — VERSION 3.1.0
+   ===================================================== */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  font-family: Arial, sans-serif;
+}
+
+:root {
+  --background: #020617;
+  --panel: #0f172a;
+  --panel-light: #1e293b;
+  --border: #1e40af;
+  --cyan: #38bdf8;
+  --blue: #0284c7;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --success: #55dfaa;
+  --danger: #ff6175;
+}
+
+body {
+  background: var(--background);
+  color: var(--text);
+  min-height: 100vh;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+  transition: opacity .2s, background .2s;
+}
+
+button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* =====================================================
+   ECRAN D'AUTHENTIFICATION
+   ===================================================== */
+
+#accueil {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  gap: 12px;
+}
+
+#accueil img {
+  width: 200px;
+  max-width: 65vw;
+  height: auto;
+  animation: shieldPulse 3s ease-in-out infinite;
+}
+
+@keyframes shieldPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.05); }
+}
+
+h1 {
+  color: var(--cyan);
+  letter-spacing: 3px;
+  text-align: center;
+  font-size: clamp(24px, 6vw, 36px);
+}
+
+.subtitle {
+  color: var(--muted);
+  text-align: center;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+#accueil input {
+  width: 100%;
+  max-width: 360px;
+  padding: 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: white;
+  font-size: 16px;
+}
+
+#accueil input::placeholder,
+#input::placeholder {
+  color: var(--muted);
+}
+
+#accueil button {
+  width: 100%;
+  max-width: 360px;
+  padding: 13px;
+  border: none;
+  border-radius: 10px;
+  background: var(--blue);
+  color: white;
+  font-weight: bold;
+  font-size: 16px;
+}
+
+#accueil button:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+#switchMode,
+#forgotPassword {
+  background: transparent !important;
+  color: var(--cyan) !important;
+  font-weight: normal !important;
+}
+
+#authMessage {
+  width: 100%;
+  max-width: 360px;
+  min-height: 22px;
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* =====================================================
+   APPLICATION JARVIS
+   ===================================================== */
+
+#app {
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  max-width: 800px;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 12px;
+  overflow: hidden;
+}
+
+#topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0 12px;
+  border-bottom: 1px solid #1e293b;
+}
+
+#status {
+  color: var(--success);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#topbar span:last-child {
+  display: flex;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#topbar button {
+  background: var(--panel-light);
+  color: var(--text);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
