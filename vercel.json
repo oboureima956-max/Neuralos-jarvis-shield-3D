@@ -3,11 +3,16 @@
   "rewrites": [
     {
       "source": "/api/neuralos/chat",
-      "destination": "/api/chat"
+      "destination": "/api/Neuralos/chat"
     },
     {
       "source": "/api/neuralos/images",
-      "destination": "/api/images"
+      "destination": "/api/Neuralos/images"
     }
-  ]
+  ],
+  "functions": {
+    "api/Neuralos/*.js": {
+      "maxDuration": 60
+    }
+  }
 }
