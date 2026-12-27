@@ -559,3 +559,442 @@ h1 {
   >
 
 </main>
+
+<!-- =====================================================
+     FIREBASE MODULES
+     ===================================================== -->
+
+<script type="module">
+
+import {
+  initializeApp
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+
+import {
+  getAuth,
+  onAuthStateChanged,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  updateProfile,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signOut
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+/* =====================================================
+   1. CONFIGURATION FIREBASE WEB
+   ===================================================== */
+
+const firebaseConfig = {
+
+  apiKey:
+    "AIzaSyDbuIwpjqlIU4MTAjF4_hd_eQWLuIe8EOo",
+
+  authDomain:
+    "centering-force-481723-b4.firebaseapp.com",
+
+  projectId:
+    "centering-force-481723-b4",
+
+  storageBucket:
+    "centering-force-481723-b4.firebasestorage.app",
+
+  messagingSenderId:
+    "1052254007340",
+
+  appId:
+    "1:1052254007340:web:58406dae27ad3c203c6189"
+
+};
+
+/* =====================================================
+   2. CONFIGURATION GENERALE NEURALOS
+   ===================================================== */
+
+const CONFIG = Object.freeze({
+
+  appName: "NEURALOS JARVIS SHIELD 3D",
+
+  version: "3.1.0",
+
+  chatEndpoint: "/api/neuralos/chat",
+
+  imageEndpoint: "/api/neuralos/images",
+
+  maxFiles: 5,
+
+  maxHistory: 20,
+
+  maxMessageLength: 8000,
+
+  requestTimeout: 65000,
+
+  maxEncodedAttachments: 2 * 1024 * 1024
+
+});
+
+/* =====================================================
+   3. INITIALISATION FIREBASE
+   ===================================================== */
+
+let auth = null;
+
+let firebaseInitError = null;
+
+try {
+
+  const configured =
+    Object.values(firebaseConfig)
+      .every(value =>
+        typeof value === "string" &&
+        value.length > 0 &&
+        !value.includes("REMPLACE_PAR")
+      );
+
+  if (!configured) {
+    throw new Error(
+      "Configuration Firebase Web incomplète."
+    );
+  }
+
+  const firebaseApp =
+    initializeApp(firebaseConfig);
+
+  auth = getAuth(firebaseApp);
+
+  console.log(
+    "NEURALOS — Firebase initialisé"
+  );
+
+} catch (error) {
+
+  firebaseInitError = error;
+
+  console.error(
+    "NEURALOS — Erreur Firebase :",
+    error
+  );
+}
+
+/* =====================================================
+   4. VARIABLES CENTRALES
+   ===================================================== */
+
+let user = null;
+let history = [];
+let attachments = [];
+let recognition = null;
+let listening = false;
+let voiceEnabled = false;
+let busy = false;
+let authBusy = false;
+let authMode = "signup";
+let activeRequest = null;
+let readingFiles = false;
+let sessionVersion = 0;
+let requestVersion = 0;
+
+/* =====================================================
+   5. REFERENCES HTML
+   ===================================================== */
+
+const $ = id =>
+  document.getElementById(id);
+
+const accueil = $("accueil");
+const app = $("app");
+const chat = $("chat");
+const input = $("input");
+const status = $("status");
+const typing = $("typing");
+const preview = $("preview");
+const fileInput = $("fileInput");
+const mic = $("mic");
+const authMessage = $("authMessage");
+const startBtn = $("startBtn");
+const loginBtn = $("loginBtn");
+const switchModeBtn = $("switchMode");
+const forgotBtn = $("forgotPassword");
+const sendBtn = $("send");
+const attachBtn = $("attach");
+const voiceToggle = $("voiceToggle");
+const stickerBtn = $("stickerBtn");
+const stickersBox = $("stickers");
+
+/* =====================================================
+   6. OUTILS D'INTERFACE
+   ===================================================== */
+
+function setStatus(message) {
+  if (status) {
+    status.textContent = message;
+  }
+}
+
+function showTyping(visible) {
+  if (typing) {
+    typing.style.display =
+      visible ? "block" : "none";
+  }
+}
+
+function showAuthMessage(message, type = "") {
+
+  if (!authMessage) return;
+
+  authMessage.textContent = message;
+
+  authMessage.style.color =
+    type === "error"
+      ? "#ff6175"
+      : type === "success"
+      ? "#55dfaa"
+      : "#aab7ca";
+}
+
+function resetInput() {
+
+  if (!input) return;
+
+  input.value = "";
+  input.style.height = "44px";
+}
+
+function setComposerBusy(value) {
+
+  busy = value;
+
+  if (sendBtn) {
+    sendBtn.disabled =
+      value || readingFiles;
+  }
+
+  if (attachBtn) {
+    attachBtn.disabled =
+      value || readingFiles;
+  }
+
+  if (input) input.disabled = value;
+
+  if (mic) mic.disabled = value;
+
+  if (stickerBtn) {
+    stickerBtn.disabled = value;
+  }
+}
+
+function cancelActiveRequest() {
+
+  requestVersion++;
+
+  if (activeRequest) {
+    activeRequest.abort();
+    activeRequest = null;
+  }
+}
+
+/* =====================================================
+   7. ERREURS FIREBASE
+   ===================================================== */
+
+function friendlyAuthError(error) {
+
+  const messages = {
+
+    "auth/email-already-in-use":
+      "Cette adresse possède déjà un compte.",
+
+    "auth/invalid-email":
+      "Adresse e-mail invalide.",
+
+    "auth/weak-password":
+      "Mot de passe trop faible.",
+
+    "auth/invalid-credential":
+      "E-mail ou mot de passe incorrect.",
+
+    "auth/wrong-password":
+      "Mot de passe incorrect.",
+
+    "auth/user-not-found":
+      "Aucun compte trouvé.",
+
+    "auth/user-disabled":
+      "Ce compte a été désactivé.",
+
+    "auth/too-many-requests":
+      "Trop de tentatives. Réessayez plus tard.",
+
+    "auth/network-request-failed":
+      "Erreur réseau. Vérifiez votre connexion.",
+
+    "auth/operation-not-allowed":
+      "Activez E-mail/Mot de passe dans Firebase.",
+
+    "auth/unauthorized-domain":
+      "Ajoutez le domaine Vercel exact aux domaines autorisés dans Firebase Authentication.",
+
+    "auth/invalid-api-key":
+      "Clé Firebase Web invalide.",
+
+    "auth/missing-password":
+      "Saisissez votre mot de passe."
+
+  };
+
+  return messages[error?.code] ||
+    error?.message ||
+    "Une erreur d'authentification est survenue.";
+}
+
+/* =====================================================
+   8. MODE INSCRIPTION / CONNEXION
+   ===================================================== */
+
+function setAuthMode(mode) {
+
+  authMode = mode;
+
+  const signup = mode === "signup";
+
+  $("firstName").style.display =
+    signup ? "block" : "none";
+
+  $("lastName").style.display =
+    signup ? "block" : "none";
+
+  $("confirmPassword").style.display =
+    signup ? "block" : "none";
+
+  startBtn.style.display =
+    signup ? "block" : "none";
+
+  loginBtn.style.display =
+    signup ? "none" : "block";
+
+  forgotBtn.style.display =
+    signup ? "none" : "block";
+
+  $("password").autocomplete =
+    signup
+      ? "new-password"
+      : "current-password";
+
+  switchModeBtn.textContent =
+    signup
+      ? "Déjà un compte ? Se connecter"
+      : "Créer un nouveau compte";
+
+  showAuthMessage("");
+}
+
+function setAuthBusy(value) {
+
+  authBusy = value;
+
+  startBtn.disabled = value || !auth;
+  loginBtn.disabled = value || !auth;
+  forgotBtn.disabled = value || !auth;
+  switchModeBtn.disabled = value;
+}
+
+switchModeBtn.onclick = () => {
+
+  if (authBusy) return;
+
+  setAuthMode(
+    authMode === "signup"
+      ? "login"
+      : "signup"
+  );
+};
+
+/* =====================================================
+   9. NETTOYAGE DE LA SESSION
+   ===================================================== */
+
+function clearConversation() {
+
+  cancelActiveRequest();
+  stopListening();
+  stopSpeaking();
+
+  history = [];
+  attachments = [];
+  voiceEnabled = false;
+
+  voiceToggle.textContent =
+    "🔇 Vocal OFF";
+
+  chat.replaceChildren();
+  chat.dataset.initialized = "";
+
+  resetInput();
+  updatePreview();
+  showTyping(false);
+
+  stickersBox.style.display = "none";
+
+  setComposerBusy(false);
+}
+
+function applySession(firebaseUser) {
+
+  const verified =
+    Boolean(firebaseUser?.emailVerified);
+
+  const nextUser =
+    verified ? firebaseUser : null;
+
+  const oldId = user?.uid || null;
+  const newId = nextUser?.uid || null;
+
+  if (oldId !== newId) {
+
+    sessionVersion++;
+
+    if (oldId !== null) {
+      clearConversation();
+    }
+  }
+
+  user = nextUser;
+
+  if (!verified) {
+
+    accueil.style.display = "flex";
+    app.style.display = "none";
+
+    return;
+  }
+
+  accueil.style.display = "none";
+  app.style.display = "flex";
+
+  const name =
+    user.displayName ||
+    user.email ||
+    "Utilisateur";
+
+  setStatus("● Connecté : " + name);
+
+  if (!chat.dataset.initialized) {
+
+    addMessage(
+
+      "Bonjour " + name + " !\n\n" +
+
+      "Je suis JARVIS SHIELD 3D, " +
+      "ton assistant NeuralOS.\n\n" +
+
+      "Pose-moi tes questions, " +
+      "envoie-moi un fichier ou " +
+      "demande-moi de créer une image.",
+
+      "jarvis"
+
+    );
+
+    chat.dataset.initialized = "true";
+  }
+}
