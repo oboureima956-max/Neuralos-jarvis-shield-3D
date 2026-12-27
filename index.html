@@ -2559,3 +2559,196 @@ function initRecognition() {
 
   return recognizer;
 }
+
+/* =====================================================
+   33. ACTIVATION DU MICROPHONE
+   ===================================================== */
+
+mic.onclick = () => {
+
+  if (!user) {
+    alert("Connecte-toi d'abord.");
+    return;
+  }
+
+  if (busy) return;
+
+  if (listening) {
+    stopListening();
+    return;
+  }
+
+  if (!recognition) {
+    recognition = initRecognition();
+  }
+
+  if (!recognition) {
+    alert(
+      "Votre navigateur ne prend pas " +
+      "en charge la reconnaissance vocale."
+    );
+    return;
+  }
+
+  try {
+
+    recognitionError = "";
+    recognition.start();
+
+  } catch (error) {
+
+    console.error(
+      "NEURALOS — Démarrage microphone :",
+      error
+    );
+
+    setStatus(
+      "⚠ Impossible de démarrer le microphone."
+    );
+  }
+};
+
+/* =====================================================
+   34. VERIFICATION DE L'INTERFACE
+   ===================================================== */
+
+function checkInterface() {
+
+  const requiredIds = [
+    "accueil",
+    "app",
+    "chat",
+    "input",
+    "status",
+    "typing",
+    "preview",
+    "fileInput",
+    "mic",
+    "authMessage",
+    "startBtn",
+    "loginBtn",
+    "switchMode",
+    "forgotPassword",
+    "firstName",
+    "lastName",
+    "email",
+    "password",
+    "confirmPassword",
+    "logoutBtn",
+    "send",
+    "attach",
+    "voiceToggle",
+    "stickerBtn",
+    "stickers"
+  ];
+
+  const missing =
+    requiredIds.filter(id => !$(id));
+
+  if (missing.length > 0) {
+
+    console.error(
+      "NEURALOS — Identifiants HTML manquants :",
+      missing
+    );
+
+    return false;
+  }
+
+  return true;
+}
+
+/* =====================================================
+   35. INITIALISATION NEURALOS
+   ===================================================== */
+
+function initNeuralOS() {
+
+  console.log(
+    "========================================"
+  );
+
+  console.log(
+    CONFIG.appName +
+    " — VERSION " +
+    CONFIG.version
+  );
+
+  console.log(
+    "========================================"
+  );
+
+  if (!checkInterface()) {
+
+    setStatus(
+      "⚠ Interface HTML incomplète"
+    );
+
+    return;
+  }
+
+  setAuthMode("signup");
+
+  if (!auth) {
+
+    setStatus(
+      "⚠ Firebase non configuré"
+    );
+
+    console.error(
+      "NEURALOS — Vérifiez firebaseConfig."
+    );
+
+    return;
+  }
+
+  setStatus("● Système prêt");
+
+  console.log("Firebase : OK");
+
+  console.log(
+    "Chat endpoint :",
+    CONFIG.chatEndpoint
+  );
+
+  console.log(
+    "Image endpoint :",
+    CONFIG.imageEndpoint
+  );
+
+  console.log(
+    "Historique maximal :",
+    CONFIG.maxHistory
+  );
+
+  console.log(
+    "Fichiers maximum :",
+    CONFIG.maxFiles
+  );
+
+  console.log(
+    "Timeout navigateur :",
+    CONFIG.requestTimeout,
+    "ms"
+  );
+
+  console.log(
+    "NEURALOS JARVIS SHIELD 3D prêt."
+  );
+}
+
+/* =====================================================
+   36. DEMARRAGE DU SYSTEME
+   ===================================================== */
+
+initNeuralOS();
+
+/* =====================================================
+   FIN DU MOTEUR NEURALOS JARVIS SHIELD 3D
+   VERSION 3.1.0
+   ===================================================== */
+
+</script>
+
+</body>
+</html>
