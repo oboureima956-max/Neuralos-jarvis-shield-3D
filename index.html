@@ -998,3 +998,572 @@ function applySession(firebaseUser) {
     chat.dataset.initialized = "true";
   }
 }
+
+/* =====================================================
+   10. INSCRIPTION SECURISEE
+   ===================================================== */
+
+startBtn.onclick = async () => {
+
+  if (authBusy) return;
+
+  if (!auth) {
+    showAuthMessage(
+      "Firebase non configuré.",
+      "error"
+    );
+    return;
+  }
+
+  const firstName =
+    $("firstName").value.trim();
+
+  const lastName =
+    $("lastName").value.trim();
+
+  const email =
+    $("email").value.trim().toLowerCase();
+
+  const password = $("password").value;
+
+  const confirm =
+    $("confirmPassword").value;
+
+  if (!firstName || !lastName || !email) {
+    showAuthMessage(
+      "Renseignez votre prénom, votre nom et votre e-mail.",
+      "error"
+    );
+    return;
+  }
+
+  if (password.length < 8) {
+    showAuthMessage(
+      "Le mot de passe doit contenir au moins 8 caractères.",
+      "error"
+    );
+    return;
+  }
+
+  if (password !== confirm) {
+    showAuthMessage(
+      "Les mots de passe ne correspondent pas.",
+      "error"
+    );
+    return;
+  }
+
+  setAuthBusy(true);
+
+  showAuthMessage(
+    "Création de votre compte NeuralOS..."
+  );
+
+  let createdUser = null;
+
+  try {
+
+    const credential =
+      await createUserWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+
+    createdUser = credential.user;
+
+    await updateProfile(createdUser, {
+      displayName:
+        firstName + " " + lastName
+    });
+
+    await sendEmailVerification(createdUser);
+
+    $("password").value = "";
+    $("confirmPassword").value = "";
+
+    await signOut(auth);
+
+    setAuthMode("login");
+
+    showAuthMessage(
+      "Compte créé ! Vérifiez votre boîte e-mail, " +
+      "y compris les courriers indésirables, " +
+      "avant de vous connecter.",
+      "success"
+    );
+
+  } catch (error) {
+
+    console.error(
+      "NEURALOS — Inscription :",
+      error
+    );
+
+    if (createdUser) {
+
+      try {
+        await signOut(auth);
+      } catch (signOutError) {
+        console.error(signOutError);
+      }
+
+      setAuthMode("login");
+
+      showAuthMessage(
+        "Le compte a été créé, mais une étape " +
+        "de vérification ou de configuration a échoué. " +
+        "Essayez de vous connecter pour renvoyer " +
+        "l'e-mail de vérification.",
+        "error"
+      );
+
+    } else {
+
+      showAuthMessage(
+        friendlyAuthError(error),
+        "error"
+      );
+    }
+
+  } finally {
+
+    setAuthBusy(false);
+    applySession(auth.currentUser);
+  }
+};
+
+/* =====================================================
+   11. CONNEXION AVEC VERIFICATION E-MAIL
+   ===================================================== */
+
+loginBtn.onclick = async () => {
+
+  if (authBusy) return;
+
+  if (!auth) {
+    showAuthMessage(
+      "Firebase non configuré.",
+      "error"
+    );
+    return;
+  }
+
+  const email =
+    $("email").value.trim().toLowerCase();
+
+  const password = $("password").value;
+
+  if (!email || !password) {
+    showAuthMessage(
+      "Saisissez votre e-mail et votre mot de passe.",
+      "error"
+    );
+    return;
+  }
+
+  setAuthBusy(true);
+  showAuthMessage("Connexion à NeuralOS...");
+
+  try {
+
+    const credential =
+      await signInWithEmailAndPassword(
+        auth,
+        email,
+        password
+      );
+
+    await credential.user.reload();
+
+    if (!credential.user.emailVerified) {
+
+      let verificationSent = false;
+
+      try {
+
+        await sendEmailVerification(
+          credential.user
+        );
+
+        verificationSent = true;
+
+      } catch (error) {
+
+        console.error(
+          "NEURALOS — Vérification :",
+          error
+        );
+      }
+
+      await signOut(auth);
+
+      showAuthMessage(
+        verificationSent
+          ? "Votre e-mail n'est pas encore vérifié. " +
+            "Un nouveau lien a été envoyé."
+          : "Votre e-mail n'est pas encore vérifié. " +
+            "Le renvoi du lien a échoué. " +
+            "Réessayez plus tard.",
+        "error"
+      );
+
+      return;
+    }
+
+    $("password").value = "";
+
+    showAuthMessage(
+      "Connexion réussie.",
+      "success"
+    );
+
+  } catch (error) {
+
+    console.error(
+      "NEURALOS — Connexion :",
+      error
+    );
+
+    showAuthMessage(
+      friendlyAuthError(error),
+      "error"
+    );
+
+  } finally {
+
+    setAuthBusy(false);
+    applySession(auth.currentUser);
+  }
+};
+
+/* =====================================================
+   12. REINITIALISATION DU MOT DE PASSE
+   ===================================================== */
+
+forgotBtn.onclick = async () => {
+
+  if (authBusy) return;
+
+  if (!auth) {
+    showAuthMessage(
+      "Firebase non configuré.",
+      "error"
+    );
+    return;
+  }
+
+  const email =
+    $("email").value.trim().toLowerCase();
+
+  if (!email) {
+    showAuthMessage(
+      "Saisissez votre adresse e-mail.",
+      "error"
+    );
+    return;
+  }
+
+  setAuthBusy(true);
+
+  try {
+
+    await sendPasswordResetEmail(
+      auth,
+      email
+    );
+
+    showAuthMessage(
+      "Si un compte existe, un e-mail de " +
+      "réinitialisation a été envoyé.",
+      "success"
+    );
+
+  } catch (error) {
+
+    showAuthMessage(
+      friendlyAuthError(error),
+      "error"
+    );
+
+  } finally {
+
+    setAuthBusy(false);
+  }
+};
+
+/* =====================================================
+   13. OBSERVATEUR DE SESSION FIREBASE
+   ===================================================== */
+
+if (auth) {
+
+  onAuthStateChanged(
+
+    auth,
+
+    firebaseUser => {
+
+      if (authBusy) return;
+
+      applySession(firebaseUser);
+    },
+
+    error => {
+
+      console.error(
+        "NEURALOS — Session Firebase :",
+        error
+      );
+
+      showAuthMessage(
+        friendlyAuthError(error),
+        "error"
+      );
+    }
+
+  );
+
+} else {
+
+  showAuthMessage(
+    firebaseInitError
+      ? friendlyAuthError(firebaseInitError)
+      : "Configuration Firebase Web manquante.",
+    "error"
+  );
+
+  setAuthBusy(false);
+}
+
+/* =====================================================
+   14. DECONNEXION
+   ===================================================== */
+
+$("logoutBtn").onclick = async () => {
+
+  if (!auth || authBusy) return;
+
+  setAuthBusy(true);
+
+  sessionVersion++;
+
+  clearConversation();
+
+  setStatus("● Déconnexion...");
+
+  try {
+
+    await signOut(auth);
+
+    user = null;
+
+    setAuthMode("login");
+
+    setStatus("● Déconnecté");
+
+  } catch (error) {
+
+    console.error(
+      "NEURALOS — Déconnexion :",
+      error
+    );
+
+    showAuthMessage(
+      "Impossible de fermer la session.",
+      "error"
+    );
+
+  } finally {
+
+    setAuthBusy(false);
+    applySession(auth.currentUser);
+  }
+};
+
+/* =====================================================
+   15. AFFICHAGE DES MESSAGES
+   ===================================================== */
+
+function addMessage(content, role = "jarvis") {
+
+  if (!chat) return null;
+
+  const element =
+    document.createElement("div");
+
+  element.className = "msg " + role;
+
+  element.textContent =
+    String(content ?? "");
+
+  chat.appendChild(element);
+
+  chat.scrollTop = chat.scrollHeight;
+
+  return element;
+}
+
+/* =====================================================
+   16. AFFICHAGE SECURISE DES IMAGES
+   ===================================================== */
+
+function addImage(source, role = "jarvis") {
+
+  if (!chat || typeof source !== "string") {
+    return false;
+  }
+
+  let safeSource = null;
+
+  const base64Pattern =
+    /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=\s]+$/i;
+
+  if (base64Pattern.test(source)) {
+
+    safeSource =
+      source.replace(/\s/g, "");
+
+  } else {
+
+    try {
+
+      const url =
+        new URL(source, location.origin);
+
+      const localDevelopment =
+        url.protocol === "http:" &&
+        ["localhost", "127.0.0.1"]
+          .includes(url.hostname);
+
+      if (
+        url.protocol === "https:" ||
+        localDevelopment
+      ) {
+        safeSource = url.href;
+      }
+
+    } catch (error) {
+
+      console.error(
+        "NEURALOS — URL image invalide :",
+        error
+      );
+
+      return false;
+    }
+  }
+
+  if (!safeSource) return false;
+
+  const container =
+    document.createElement("div");
+
+  container.className = "msg " + role;
+
+  const image =
+    document.createElement("img");
+
+  image.alt =
+    "Image générée par JARVIS SHIELD 3D";
+
+  image.className = "generated-image";
+
+  image.loading = "lazy";
+
+  image.onerror = () => {
+    image.alt =
+      "Impossible de charger l'image.";
+  };
+
+  image.src = safeSource;
+
+  container.appendChild(image);
+  chat.appendChild(container);
+
+  chat.scrollTop = chat.scrollHeight;
+
+  return true;
+}
+
+/* =====================================================
+   17. SYNTHESE VOCALE
+   ===================================================== */
+
+function stopSpeaking() {
+
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
+
+function speak(message) {
+
+  if (
+    !voiceEnabled ||
+    !("speechSynthesis" in window)
+  ) {
+    return;
+  }
+
+  stopSpeaking();
+
+  const utterance =
+    new SpeechSynthesisUtterance(
+      String(message).slice(0, 12000)
+    );
+
+  utterance.lang = "fr-FR";
+  utterance.rate = 1;
+  utterance.pitch = 1;
+
+  utterance.onend = () => {
+    if (!busy && user) {
+      setStatus("● Système prêt");
+    }
+  };
+
+  utterance.onerror = error => {
+    console.warn(
+      "NEURALOS — Synthèse vocale :",
+      error
+    );
+  };
+
+  window.speechSynthesis.speak(utterance);
+}
+
+voiceToggle.onclick = () => {
+
+  voiceEnabled = !voiceEnabled;
+
+  voiceToggle.textContent =
+    voiceEnabled
+      ? "🔊 Vocal ON"
+      : "🔇 Vocal OFF";
+
+  if (!voiceEnabled) {
+    stopSpeaking();
+  }
+};
+
+/* =====================================================
+   18. TOKEN FIREBASE
+   ===================================================== */
+
+async function getAuthHeaders() {
+
+  if (!user) {
+    throw new Error(
+      "Vous devez être connecté."
+    );
+  }
+
+  const token =
+    await user.getIdToken();
+
+  return {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer " + token
+  };
+}
