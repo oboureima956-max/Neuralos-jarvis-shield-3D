@@ -204,3 +204,234 @@ Nom de l'utilisateur authentifié : ${displayName}.
     while (contents.length > 0 && contents[0].role === "model") {
       contents.shift();
     }
+    const parts = [];
+
+    if (userMessage) {
+      parts.push({ text: userMessage });
+    }
+
+    const supportedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+      "image/gif",
+      "application/pdf",
+      "text/plain"
+    ];
+
+    const MAX_ENCODED_TOTAL = 2.8 * 1024 * 1024;
+    let encodedTotal = 0;
+    let fileCount = 0;
+
+    function addFile(data, type) {
+      if (!data || !supportedTypes.includes(type)) {
+        return false;
+      }
+      const base64 = String(data).split(",").pop();
+      if (!base64) return false;
+
+      encodedTotal += base64.length;
+      if (encodedTotal > MAX_ENCODED_TOTAL) return false;
+
+      parts.push({
+        inlineData: { mimeType: type, data: base64 }
+      });
+      fileCount++;
+      return true;
+    }
+
+    for (const file of safeAttachments.slice(0, 5)) {
+      if (!file || !file.data) continue;
+
+      let type = String(file.type || "");
+
+      if (
+        !type &&
+        String(file.name || "").toLowerCase().endsWith(".txt")
+      ) {
+        type = "text/plain";
+      }
+
+      const added = addFile(file.data, type);
+
+      if (!added) {
+        parts.push({
+          text:
+            "[Fichier non analysé : " +
+            String(file.name || "document") + "]"
+        });
+      }
+    }
+
+    if (image && fileCount === 0) {
+      const match = String(image).match(
+        /^data:(image\/[^;]+);base64,/
+      );
+      const mimeType = match ? match[1] : "image/jpeg";
+      addFile(image, mimeType);
+    }
+
+    if (parts.length === 0) {
+      return json({
+        success: false,
+        error: "Aucun contenu exploitable."
+      }, 400);
+    }
+
+    const previous = contents[contents.length - 1];
+
+    if (previous && previous.role === "user") {
+      previous.parts.push(...parts);
+    } else {
+      contents.push({ role: "user", parts });
+    }
+
+    const url =
+      "https://generativelanguage.googleapis.com" +
+      "/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent";
+
+    console.log("NEURALOS: Appel Gemini, modèle:", model);
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      55000
+    );
+
+    let response;
+
+    try {
+      response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }]
+          },
+          contents,
+          generationConfig: {
+            maxOutputTokens: 4096
+          }
+        }),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const rawResponse = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(rawResponse);
+    } catch {
+      console.error(
+        "NEURALOS: Réponse Gemini non JSON",
+        response.status
+      );
+      return json({
+        success: false,
+        error: "Réponse invalide de Gemini."
+      }, 502);
+    }
+
+    if (!response.ok) {
+      const geminiError =
+        data?.error?.message || "Erreur Gemini inconnue.";
+
+      console.error(
+        "NEURALOS GEMINI ERROR:",
+        response.status,
+        geminiError
+      );
+
+      let friendlyError = "Impossible de contacter Gemini.";
+
+      if (response.status === 400) {
+        friendlyError =
+          "Requête Gemini invalide. Vérifiez le modèle et les données.";
+      }
+      if (response.status === 401) {
+        friendlyError = "Authentification Gemini refusée.";
+      }
+      if (response.status === 403) {
+        friendlyError =
+          "Clé Gemini refusée ou API non autorisée.";
+      }
+      if (response.status === 404) {
+        friendlyError =
+          "Modèle Gemini introuvable ou indisponible.";
+      }
+      if (response.status === 429) {
+        friendlyError =
+          "Quota Gemini atteint. Réessayez plus tard.";
+      }
+      if (response.status >= 500) {
+        friendlyError =
+          "Service Gemini temporairement indisponible.";
+      }
+
+      return json({
+        success: false,
+        error: friendlyError,
+        providerStatus: response.status
+      }, 502);
+    }
+
+    const reply =
+      data?.candidates?.[0]?.content?.parts
+        ?.map(part => part.text || "")
+        .join("")
+        .trim();
+
+    if (!reply) {
+      const reason =
+        data?.promptFeedback?.blockReason ||
+        data?.candidates?.[0]?.finishReason ||
+        "Aucune réponse générée.";
+
+      console.warn("NEURALOS: Réponse vide", reason);
+
+      return json({
+        success: false,
+        error: "Gemini n'a pas produit de réponse.",
+        reason
+      }, 422);
+    }
+
+    console.log("NEURALOS: Réponse Gemini réussie");
+
+    return json({
+      success: true,
+      reply: reply,
+      response: reply,
+      text: reply,
+      model: model
+    });
+
+  } catch (error) {
+
+    if (error?.name === "AbortError") {
+      return json({
+        success: false,
+        error: "Gemini a mis trop de temps à répondre."
+      }, 504);
+    }
+
+    console.error(
+      "NEURALOS SERVER ERROR:",
+      error?.name || "Error",
+      error?.message || "Erreur inconnue"
+    );
+
+    return json({
+      success: false,
+      error: "Erreur interne du serveur NeuralOS."
+    }, 500);
+  }
+};
