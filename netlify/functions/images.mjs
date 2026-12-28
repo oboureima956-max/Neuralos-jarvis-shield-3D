@@ -151,3 +151,214 @@ export default async (req) => {
           "Description trop longue. Maximum : 2000 caractères."
       }, 400);
     }
+    const endpoint =
+      "https://generativelanguage.googleapis.com" +
+      "/v1beta/models/" +
+      encodeURIComponent(model) +
+      ":generateContent";
+
+    const payload = {
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text:
+                "Create an image based on the following description: " +
+                cleanPrompt
+            }
+          ]
+        }
+      ],
+      generationConfig: {
+        responseModalities: ["TEXT", "IMAGE"]
+      }
+    };
+
+    console.log("NEURALOS IMAGE: Modèle:", model);
+    console.log(
+      "NEURALOS IMAGE: Longueur prompt:",
+      cleanPrompt.length
+    );
+
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      55000
+    );
+
+    let response;
+
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const rawText = await response.text();
+    let data;
+
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      console.error("NEURALOS IMAGE: Réponse non JSON");
+      return json({
+        success: false,
+        error: "Réponse invalide du serveur Gemini."
+      }, 502);
+    }
+
+    if (!response.ok) {
+      const detail =
+        data?.error?.message || "Erreur inconnue Gemini.";
+
+      console.error(
+        "NEURALOS IMAGE: Erreur Gemini:",
+        response.status,
+        detail
+      );
+
+      let friendlyError =
+        "La génération Gemini a échoué.";
+
+      if (response.status === 400) {
+        friendlyError =
+          "Requête image invalide. Vérifiez le modèle et la description.";
+      }
+      if (response.status === 401) {
+        friendlyError =
+          "Authentification Gemini refusée.";
+      }
+      if (response.status === 403) {
+        friendlyError =
+          "Clé Gemini refusée ou modèle image non autorisé.";
+      }
+      if (response.status === 404) {
+        friendlyError =
+          "Modèle image introuvable ou indisponible.";
+      }
+      if (response.status === 429) {
+        friendlyError =
+          "Quota Gemini atteint. Réessayez plus tard.";
+      }
+      if (response.status >= 500) {
+        friendlyError =
+          "Service Gemini temporairement indisponible.";
+      }
+
+      return json({
+        success: false,
+        error: friendlyError,
+        providerStatus: response.status
+      }, 502);
+    }
+
+    const parts =
+      data?.candidates?.[0]?.content?.parts || [];
+
+    const imagePart = parts.find(
+      part =>
+        part?.inlineData?.data ||
+        part?.inline_data?.data
+    );
+
+    const imageData =
+      imagePart?.inlineData ||
+      imagePart?.inline_data;
+
+    if (!imageData?.data) {
+      const reason =
+        data?.candidates?.[0]?.finishReason ||
+        data?.promptFeedback?.blockReason ||
+        "Aucune image retournée.";
+
+      console.error(
+        "NEURALOS IMAGE: Image absente:",
+        reason
+      );
+
+      return json({
+        success: false,
+        error: "Gemini n'a pas retourné d'image.",
+        reason
+      }, 502);
+    }
+
+    const mimeType =
+      imageData.mimeType ||
+      imageData.mime_type ||
+      "image/png";
+
+    const allowedTypes = [
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif"
+    ];
+
+    if (!allowedTypes.includes(mimeType)) {
+      return json({
+        success: false,
+        error: "Format d'image non compatible."
+      }, 502);
+    }
+
+    const base64 = imageData.data;
+
+    if (
+      typeof base64 !== "string" ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)
+    ) {
+      return json({
+        success: false,
+        error: "Données image invalides."
+      }, 502);
+    }
+
+    const imageUrl =
+      "data:" + mimeType + ";base64," + base64;
+
+    console.log("NEURALOS IMAGE: Génération réussie");
+
+    return json({
+      success: true,
+      provider: "Google Gemini",
+      model: model,
+      mimeType: mimeType,
+      imageUrl: imageUrl,
+      url: imageUrl,
+      message:
+        "Image générée avec succès par Gemini."
+    });
+
+  } catch (error) {
+
+    if (error?.name === "AbortError") {
+      console.error("NEURALOS IMAGE: Délai dépassé");
+      return json({
+        success: false,
+        error:
+          "La génération a pris trop de temps. Veuillez réessayer."
+      }, 504);
+    }
+
+    console.error(
+      "NEURALOS IMAGE: Erreur serveur:",
+      error?.name || "Error",
+      error?.message || "Erreur inconnue"
+    );
+
+    return json({
+      success: false,
+      error: "Erreur interne du serveur NeuralOS."
+    }, 500);
+  }
+};
