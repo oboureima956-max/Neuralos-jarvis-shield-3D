@@ -461,8 +461,7 @@ ${displayName}.
 
           contents,
 
-          generationConfig: {
-            temperature: 0.7,
+                    generationConfig: {
             maxOutputTokens: 4096
           }
 
