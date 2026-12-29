@@ -153,12 +153,13 @@ export default async function handler(req, res) {
     }
 
     // =========================================
-    // 2. CONFIGURATION GEMINI
-    // =========================================
+// 2. CONFIGURATION GEMINI
+// =========================================
 
-    const apiKey = process.env.GEMINI_API_KEY;
+const apiKey = process.env.GEMINI_API_KEY;
 
-            const model = "gemini-3.8-flash";
+const model = "gemini-3.5-flash-lite";
+    
 
     if (!apiKey) {
       console.error(
