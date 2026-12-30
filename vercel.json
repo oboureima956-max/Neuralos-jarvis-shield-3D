@@ -1,17 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [
-    {
-      "source": "/api/neuralos/chat",
-      "destination": "/api/Neuralos/chat"
-    },
-    {
-      "source": "/api/neuralos/images",
-      "destination": "/api/Neuralos/images"
-    }
-  ],
   "functions": {
-    "api/Neuralos/*.js": {
+    "api/neuralos/*.js": {
       "maxDuration": 60
     }
   }
