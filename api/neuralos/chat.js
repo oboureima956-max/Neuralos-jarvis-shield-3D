@@ -371,10 +371,47 @@ function getHistoryText(item) {
 
 export default async function handler(req, res) {
 
-  res.setHeader(
-    "Cache-Control",
-    "no-store"
+    res.setHeader(
+    "Allow",
+    "POST, OPTIONS"
   );
+
+  const allowedOrigins = [
+    "https://beamish-pothos-0b88c5.netlify.app",
+    "https://neuralos-jarvis.vercel.app"
+  ];
+
+  const origin = req.headers.origin;
+
+  if (allowedOrigins.includes(origin)) {
+
+    res.setHeader(
+      "Access-Control-Allow-Origin",
+      origin
+    );
+
+    res.setHeader(
+      "Vary",
+      "Origin"
+    );
+
+  }
+
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "POST, OPTIONS"
+  );
+
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization"
+  );
+
+  if (req.method === "OPTIONS") {
+
+    return res.status(204).end();
+
+  }
 
   res.setHeader(
     "Allow",
