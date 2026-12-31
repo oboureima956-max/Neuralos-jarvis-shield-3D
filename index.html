@@ -741,3 +741,170 @@ document.addEventListener("click", event => {
 attachBtn.onclick = () => {
   if (!busy && !readingFiles && user) fileInput.click();
 };
+function speakText(text) {
+  if (!voiceEnabled || !("speechSynthesis" in window)) return;
+  const cleanText = safeString(text, "", 4000)
+    .replace(/```[\s\S]*?```/g, " bloc de code. ")
+    .replace(/[#*_`>]/g, "")
+    .replace(/^\s*[-]\s+/gm, "");
+  if (!cleanText) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = CONFIG.language;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    const voices = window.speechSynthesis.getVoices();
+    const frenchVoice = voices.find(v => v.lang === "fr-FR") ||
+                        voices.find(v => v.lang.startsWith("fr"));
+    if (frenchVoice) utterance.voice = frenchVoice;
+    window.speechSynthesis.speak(utterance);
+  } catch (error) {
+    console.warn("NEURALOS, synthèse vocale :", error);
+  }
+}
+voiceToggle.onclick = () => {
+  voiceEnabled = !voiceEnabled;
+  voiceToggle.classList.toggle("active", voiceEnabled);
+  voiceToggle.textContent = voiceEnabled ? "🔊" : "🔇";
+  voiceToggle.setAttribute("aria-pressed", String(voiceEnabled));
+  if (!voiceEnabled) window.speechSynthesis?.cancel();
+  setStatus(voiceEnabled ? "● Lecture vocale activée" : "● Lecture vocale désactivée");
+};
+function updateMicUI(active) {
+  listening = Boolean(active);
+  mic.textContent = active ? "🔴" : "🎤";
+  mic.classList.toggle("listening", active);
+  mic.setAttribute("aria-pressed", String(active));
+  mic.setAttribute("aria-label", active ? "Arrêter le microphone" : "Activer le microphone");
+}
+function stopListening() {
+  if (!recognition) {
+    recognitionStarting = false;
+    recognitionStopping = false;
+    updateMicUI(false);
+    return;
+  }
+  if (listening || recognitionStarting) {
+    recognitionStopping = true;
+    try { recognition.stop(); }
+    catch (error) { try { recognition.abort(); } catch (e) {} }
+  } else {
+    recognitionStarting = false;
+    recognitionStopping = false;
+    updateMicUI(false);
+  }
+}
+let recognitionSession = null;
+function initRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) return null;
+  const recognizer = new SpeechRecognition();
+  recognizer.lang = CONFIG.language;
+  recognizer.continuous = false;
+  recognizer.interimResults = false;
+  recognizer.maxAlternatives = 1;
+  recognizer.onstart = () => {
+    recognitionStarting = false;
+    if (recognitionStopping || recognitionSession !== sessionVersion) {
+      try { recognizer.stop(); } catch (e) {}
+      return;
+    }
+    recognitionError = "";
+    updateMicUI(true);
+    setStatus("● Écoute en cours...");
+  };
+  recognizer.onresult = event => {
+    const transcript = event.results?.[event.resultIndex]?.[0]?.transcript;
+    if (transcript && user && !busy && !recognitionStopping &&
+        recognitionSession === sessionVersion) {
+      input.value = (input.value ? input.value + " " : "") + transcript;
+      input.focus();
+      input.dispatchEvent(new Event("input"));
+    }
+  };
+  recognizer.onerror = event => {
+    recognitionStarting = false;
+    updateMicUI(false);
+    const errors = {
+      "not-allowed": "Autorisez l'accès au microphone.",
+      "service-not-allowed": "Service vocal non autorisé.",
+      "no-speech": "Aucune parole détectée.",
+      "audio-capture": "Microphone indisponible.",
+      "network": "Erreur réseau de reconnaissance vocale.",
+      "language-not-supported": "Langue non prise en charge.",
+      "aborted": ""
+    };
+    recognitionError = errors[event.error] || "Erreur de reconnaissance vocale.";
+    if (!busy && user && recognitionError && recognitionSession === sessionVersion) {
+      setStatus("⚠ " + recognitionError);
+    }
+  };
+  recognizer.onend = () => {
+    const endedSession = recognitionSession;
+    recognitionStarting = false;
+    recognitionStopping = false;
+    recognitionSession = null;
+    updateMicUI(false);
+    if (!busy && user && endedSession === sessionVersion) {
+      setStatus(recognitionError ? "⚠ " + recognitionError : "● Système prêt");
+    }
+  };
+  return recognizer;
+}
+mic.onclick = () => {
+  if (!user) { alert("Connecte-toi d'abord."); return; }
+  if (busy || recognitionStopping) return;
+  if (listening || recognitionStarting) { stopListening(); return; }
+  if (!recognition) recognition = initRecognition();
+  if (!recognition) {
+    alert("Votre navigateur ne prend pas en charge la reconnaissance vocale.");
+    return;
+  }
+  try {
+    recognitionError = "";
+    recognitionSession = sessionVersion;
+    recognitionStarting = true;
+    recognition.start();
+  } catch (error) {
+    recognitionStarting = false;
+    recognitionStopping = false;
+    recognitionSession = null;
+    updateMicUI(false);
+    setStatus("⚠ Impossible de démarrer le microphone.");
+  }
+};
+sendBtn.onclick = sendMessage;
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    sendMessage();
+  }
+});
+input.addEventListener("input", resizeInput);
+password.addEventListener("keydown", event => {
+  if (event.key === "Enter" && authMode === "login") {
+    event.preventDefault();
+    loginUser();
+  }
+});
+confirmPassword.addEventListener("keydown", event => {
+  if (event.key === "Enter" && authMode === "signup") {
+    event.preventDefault();
+    registerUser();
+  }
+});
+setAuthMode("signup");
+updateMicUI(false);
+resetInputHeight();
+updatePreview();
+if (!auth) {
+  setAuthMessage("Firebase non configuré. Vérifiez la configuration Web.", true);
+  setStatus("⚠ Firebase non configuré");
+} else {
+  setStatus("● Système prêt");
+}
+console.log(CONFIG.appName + " version " + CONFIG.version + " prêt.");
+</script>
+</body>
+</html>
