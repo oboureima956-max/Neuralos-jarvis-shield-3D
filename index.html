@@ -206,3 +206,247 @@ input,textarea{color:var(--text)}
     </div>
   </section>
 </main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import {
+  getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+  signOut, updateProfile, sendEmailVerification, sendPasswordResetEmail,
+  reload, onAuthStateChanged
+} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyDbuIwpjqlIU4MTAjF4_hd_eQWLuIe8EOo",
+  authDomain: "centering-force-481723-b4.firebaseapp.com",
+  projectId: "centering-force-481723-b4",
+  storageBucket: "centering-force-481723-b4.firebasestorage.app",
+  messagingSenderId: "1052254007340",
+  appId: "1:1052254007340:web:58406dae27ad3c203c6189"
+};
+
+const CONFIG = Object.freeze({
+  appName: "NEURALOS JARVIS SHIELD 3D",
+  version: "3.2.0",
+  chatEndpoint: "/api/neuralos/chat",
+  imageEndpoint: "/api/neuralos/images",
+  maxFiles: 5,
+  maxHistory: 20,
+  maxMessageLength: 12000,
+  maxEncodedAttachments: 2 * 1024 * 1024,
+  requestTimeout: 90000,
+  language: "fr-FR"
+});
+
+const $ = id => document.getElementById(id);
+const accueil = $("accueil"), app = $("app"), chat = $("chat"),
+  input = $("input"), status = $("status"), typing = $("typing"),
+  preview = $("preview"), fileInput = $("fileInput"), mic = $("mic"),
+  authMessage = $("authMessage"), startBtn = $("startBtn"),
+  loginBtn = $("loginBtn"), switchMode = $("switchMode"),
+  forgotPassword = $("forgotPassword"), firstName = $("firstName"),
+  lastName = $("lastName"), email = $("email"), password = $("password"),
+  confirmPassword = $("confirmPassword"), logoutBtn = $("logoutBtn"),
+  sendBtn = $("send"), attachBtn = $("attach"),
+  voiceToggle = $("voiceToggle"), stickerBtn = $("stickerBtn"),
+  stickersBox = $("stickers"), newChatBtn = $("newChatBtn");
+
+let auth = null;
+try {
+  auth = getAuth(initializeApp(firebaseConfig));
+} catch (error) {
+  console.error("NEURALOS, initialisation Firebase :", error);
+}
+
+let user = null, authMode = "signup", busy = false,
+  readingFiles = false, listening = false,
+  recognitionStarting = false, recognitionStopping = false,
+  recognition = null, recognitionError = "",
+  voiceEnabled = true, attachments = [],
+  conversationHistory = [], activeRequest = null,
+  requestVersion = 0, sessionVersion = 0, authBusy = false;
+
+function safeString(value, fallback = "", max = 12000) {
+  return typeof value === "string" ? value.trim().slice(0, max) : fallback;
+}
+function setStatus(message) { status.textContent = String(message); }
+function setAuthMessage(message, isError = false) {
+  authMessage.textContent = String(message);
+  authMessage.style.color = isError ? "var(--danger)" : "var(--muted)";
+}
+function setComposerBusy(value) {
+  busy = Boolean(value);
+  sendBtn.disabled = busy || readingFiles;
+  input.disabled = busy;
+  attachBtn.disabled = busy || readingFiles;
+  stickerBtn.disabled = busy;
+  mic.disabled = busy;
+  typing.style.display = busy ? "block" : "none";
+}
+function scrollChat() { chat.scrollTop = chat.scrollHeight; }
+function resetInputHeight() { input.style.height = "auto"; }
+function resizeInput() {
+  input.style.height = "auto";
+  input.style.height = Math.min(Math.max(input.scrollHeight, 44), 150) + "px";
+}
+function resetConversation() {
+  conversationHistory = [];
+  attachments = [];
+  input.value = "";
+  resetInputHeight();
+  updatePreview();
+  chat.replaceChildren();
+  const welcome = document.createElement("div");
+  welcome.className = "welcome-panel";
+  const core = document.createElement("div");
+  core.className = "jarvis-core";
+  core.textContent = "◉";
+  const title = document.createElement("strong");
+  title.textContent = "SYSTÈME NEURALOS INITIALISÉ";
+  const text = document.createElement("p");
+  text.textContent = "Bonjour. Je suis JARVIS. Comment puis-je vous aider ?";
+  welcome.append(core, title, text);
+  chat.appendChild(welcome);
+}
+function resetSessionState() {
+  sessionVersion++;
+  requestVersion++;
+  if (activeRequest) { activeRequest.abort(); activeRequest = null; }
+  stopListening();
+  window.speechSynthesis?.cancel();
+  readingFiles = false;
+  fileInput.value = "";
+  setComposerBusy(false);
+  resetConversation();
+}
+function setAuthMode(mode) {
+  authMode = mode === "login" ? "login" : "signup";
+  const isSignup = authMode === "signup";
+  firstName.classList.toggle("hidden", !isSignup);
+  lastName.classList.toggle("hidden", !isSignup);
+  confirmPassword.classList.toggle("hidden", !isSignup);
+  startBtn.classList.toggle("hidden", !isSignup);
+  loginBtn.classList.toggle("hidden", isSignup);
+  forgotPassword.classList.toggle("hidden", isSignup);
+  switchMode.textContent = isSignup ? "J'ai déjà un compte" : "Créer un nouveau compte";
+  password.autocomplete = isSignup ? "new-password" : "current-password";
+  setAuthMessage("");
+}
+function getFirebaseError(error) {
+  const errors = {
+    "auth/invalid-email": "Adresse e-mail invalide.",
+    "auth/email-already-in-use": "Cette adresse e-mail est déjà utilisée.",
+    "auth/weak-password": "Mot de passe trop faible.",
+    "auth/invalid-credential": "Adresse e-mail ou mot de passe incorrect.",
+    "auth/user-not-found": "Utilisateur introuvable.",
+    "auth/wrong-password": "Mot de passe incorrect.",
+    "auth/network-request-failed": "Erreur réseau. Vérifiez votre connexion.",
+    "auth/too-many-requests": "Trop de tentatives. Réessayez plus tard.",
+    "auth/operation-not-allowed": "Authentification e-mail non activée dans Firebase.",
+    "auth/invalid-api-key": "Configuration Firebase incorrecte.",
+    "auth/missing-password": "Veuillez saisir votre mot de passe."
+  };
+  return errors[error?.code] || "Une erreur d'authentification est survenue.";
+}
+function setAuthBusy(value) {
+  authBusy = Boolean(value);
+  startBtn.disabled = authBusy;
+  loginBtn.disabled = authBusy;
+  switchMode.disabled = authBusy;
+  forgotPassword.disabled = authBusy;
+}
+async function registerUser() {
+  if (!auth || authBusy) return;
+  const first = safeString(firstName.value, "", 60);
+  const last = safeString(lastName.value, "", 60);
+  const mail = safeString(email.value, "", 254);
+  const pass = password.value;
+  if (!first || !last || !mail || !pass) {
+    setAuthMessage("Veuillez remplir tous les champs.", true); return;
+  }
+  if (pass !== confirmPassword.value) {
+    setAuthMessage("Les mots de passe ne correspondent pas.", true); return;
+  }
+  setAuthBusy(true);
+  setAuthMessage("Création de votre compte...");
+  try {
+    const credential = await createUserWithEmailAndPassword(auth, mail, pass);
+    await updateProfile(credential.user, { displayName: first + " " + last });
+    try { await sendEmailVerification(credential.user); }
+    catch (e) { console.error("NEURALOS, vérification e-mail :", e); }
+    await signOut(auth);
+    password.value = "";
+    confirmPassword.value = "";
+    setAuthMode("login");
+    setAuthMessage("Compte créé. Vérifiez votre boîte e-mail.");
+  } catch (error) {
+    console.error("NEURALOS, inscription :", error);
+    setAuthMessage(getFirebaseError(error), true);
+  } finally { setAuthBusy(false); }
+}
+async function loginUser() {
+  if (!auth || authBusy) return;
+  const mail = safeString(email.value, "", 254);
+  const pass = password.value;
+  if (!mail || !pass) {
+    setAuthMessage("Veuillez saisir votre e-mail et votre mot de passe.", true); return;
+  }
+  setAuthBusy(true);
+  setAuthMessage("Connexion en cours...");
+  try {
+    const credential = await signInWithEmailAndPassword(auth, mail, pass);
+    await reload(credential.user);
+    if (!credential.user.emailVerified) {
+      try { await sendEmailVerification(credential.user); } catch (e) {}
+      await signOut(auth);
+      setAuthMessage("Votre adresse e-mail n'est pas vérifiée. Vérifiez votre boîte de réception.", true);
+      return;
+    }
+    password.value = "";
+    setAuthMessage("");
+  } catch (error) {
+    console.error("NEURALOS, connexion :", error);
+    setAuthMessage(getFirebaseError(error), true);
+  } finally { setAuthBusy(false); }
+}
+async function resetPassword() {
+  if (!auth || authBusy) return;
+  const mail = safeString(email.value, "", 254);
+  if (!mail) { setAuthMessage("Saisissez votre adresse e-mail.", true); return; }
+  setAuthBusy(true);
+  try {
+    await sendPasswordResetEmail(auth, mail);
+    setAuthMessage("E-mail de réinitialisation envoyé.");
+  } catch (error) {
+    setAuthMessage(getFirebaseError(error), true);
+  } finally { setAuthBusy(false); }
+}
+async function logoutUser() {
+  if (!auth || authBusy) return;
+  setAuthBusy(true);
+  try { await signOut(auth); }
+  catch (error) { setStatus("⚠ Impossible de se déconnecter."); }
+  finally { setAuthBusy(false); }
+}
+if (auth) {
+  onAuthStateChanged(auth, firebaseUser => {
+    const previousId = user?.uid || null;
+    const nextId = firebaseUser?.emailVerified ? firebaseUser.uid : null;
+    if (previousId !== nextId) resetSessionState();
+    if (nextId) {
+      user = firebaseUser;
+      accueil.style.display = "none";
+      app.style.display = "flex";
+      setStatus("● Système prêt");
+    } else {
+      user = null;
+      accueil.style.display = "flex";
+      app.style.display = "none";
+    }
+  });
+}
+startBtn.onclick = registerUser;
+loginBtn.onclick = loginUser;
+forgotPassword.onclick = resetPassword;
+logoutBtn.onclick = logoutUser;
+switchMode.onclick = () => {
+  if (!authBusy) setAuthMode(authMode === "signup" ? "login" : "signup");
+};
