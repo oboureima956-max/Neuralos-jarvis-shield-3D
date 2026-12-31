@@ -450,3 +450,294 @@ logoutBtn.onclick = logoutUser;
 switchMode.onclick = () => {
   if (!authBusy) setAuthMode(authMode === "signup" ? "login" : "signup");
 };
+function renderMarkdown(text) {
+  let html = String(text)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const blocks = [];
+  html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (m, lang, code) => {
+    blocks.push("<pre><code>" + code + "</code></pre>");
+    return "\u0000" + (blocks.length - 1) + "\u0000";
+  });
+  html = html
+    .replace(/^#{1,6}\s+(.+)$/gm, "<h3>$1</h3>")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/^\s*[-*]\s+(.+)$/gm, "<li>$1</li>")
+    .replace(/^\s*\d+[.)]\s+(.+)$/gm, "<li>$1</li>")
+    .replace(/((?:<li>.*<\/li>\n?)+)/g, "<ul>$1</ul>")
+    .replace(/\n{2,}/g, "</p><p>")
+    .replace(/\n/g, "<br>");
+  html = "<p>" + html + "</p>";
+  html = html.replace(/<p>(<h3>|<ul>|<pre>)/g, "$1")
+             .replace(/(<\/h3>|<\/ul>|<\/pre>)<\/p>/g, "$1")
+             .replace(/<p>\s*<\/p>/g, "");
+  return html.replace(/\u0000(\d+)\u0000/g, (m, i) => blocks[Number(i)]);
+}
+function addMessage(role, content, files = []) {
+  const message = document.createElement("div");
+  message.className = "message " + (role === "user" ? "user" : "assistant");
+  const label = document.createElement("div");
+  label.className = "message-label";
+  label.textContent = role === "user" ? "VOUS" : "JARVIS";
+  const bubble = document.createElement("div");
+  bubble.className = "message-bubble";
+  if (role === "assistant") bubble.innerHTML = renderMarkdown(content);
+  else bubble.textContent = content;
+  message.appendChild(label);
+  if (content) message.appendChild(bubble);
+  if (files.length) {
+    const fileBox = document.createElement("div");
+    fileBox.className = "message-files";
+    files.forEach(file => {
+      if (file.type?.startsWith("image/") && typeof file.data === "string") {
+        const image = document.createElement("img");
+        image.src = file.data;
+        image.alt = file.name || "Image";
+        fileBox.appendChild(image);
+      } else {
+        const name = document.createElement("span");
+        name.textContent = "📄 " + (file.name || "Document");
+        fileBox.appendChild(name);
+      }
+    });
+    message.appendChild(fileBox);
+  }
+  chat.appendChild(message);
+  scrollChat();
+  return message;
+}
+function addHistory(role, content) {
+  conversationHistory.push({
+    role: role === "assistant" ? "assistant" : "user",
+    content: safeString(content, "", CONFIG.maxMessageLength)
+  });
+  if (conversationHistory.length > CONFIG.maxHistory) {
+    conversationHistory = conversationHistory.slice(-CONFIG.maxHistory);
+  }
+}
+async function getAuthHeaders(currentUser = user) {
+  if (!currentUser) throw new Error("Session utilisateur absente.");
+  const token = await currentUser.getIdToken();
+  if (!token) throw new Error("Jeton Firebase indisponible.");
+  return { "Content-Type": "application/json", "Authorization": "Bearer " + token };
+}
+async function postJSON(endpoint, payload, expectedSession) {
+  const controller = new AbortController();
+  const currentRequest = ++requestVersion;
+  const currentUser = user;
+  activeRequest = controller;
+  let timedOut = false;
+  const timeout = setTimeout(() => { timedOut = true; controller.abort(); }, CONFIG.requestTimeout);
+  try {
+    const headers = await getAuthHeaders(currentUser);
+    if (sessionVersion !== expectedSession ||
+        currentRequest !== requestVersion ||
+        currentUser !== user) {
+      throw new Error("Session ou requête remplacée.");
+    }
+    const response = await fetch(endpoint, {
+      method: "POST", headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      throw new Error("Réponse serveur non JSON (HTTP " + response.status + ").");
+    }
+    const data = await response.json();
+    if (!response.ok) {
+      const serverError = typeof data.error === "string" ? data.error : data.error?.message;
+      throw new Error(serverError || "Erreur serveur HTTP " + response.status);
+    }
+    return data;
+  } catch (error) {
+    if (timedOut) throw new Error("Le serveur met trop de temps à répondre.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+    if (activeRequest === controller) activeRequest = null;
+  }
+}
+function extractAssistantText(data) {
+  const candidates = [data?.reply, data?.response, data?.text, data?.message, data?.content];
+  const result = candidates.find(v => typeof v === "string" && v.trim());
+  if (!result) throw new Error("Réponse JARVIS vide ou format non reconnu.");
+  return result.trim();
+}
+async function sendMessage() {
+  if (!user) { setStatus("⚠ Connectez-vous d'abord."); return; }
+  if (busy || readingFiles) return;
+  const message = safeString(input.value, "", CONFIG.maxMessageLength);
+  if (!message && !attachments.length) return;
+  const currentSession = sessionVersion;
+  const currentUser = user;
+  const sentFiles = attachments.slice();
+  const historySnapshot = conversationHistory.slice();
+  const visibleText = message || "Analyse ces pièces jointes.";
+  setComposerBusy(true);
+  stopListening();
+  setStatus("● Communication avec JARVIS...");
+  addMessage("user", visibleText, sentFiles);
+  input.value = "";
+  resetInputHeight();
+  attachments = [];
+  updatePreview();
+  try {
+    const data = await postJSON(CONFIG.chatEndpoint, {
+      message: visibleText,
+      conversationHistory: historySnapshot,
+      attachments: sentFiles
+    }, currentSession);
+    if (sessionVersion !== currentSession || user !== currentUser) return;
+    const answer = extractAssistantText(data);
+    addHistory("user", visibleText);
+    addHistory("assistant", answer);
+    addMessage("assistant", answer);
+    setStatus("● Système prêt");
+    if (voiceEnabled) speakText(answer);
+  } catch (error) {
+    if (sessionVersion !== currentSession || user !== currentUser) return;
+    console.error("NEURALOS, communication API :", error);
+    attachments = sentFiles.concat(attachments);
+    updatePreview();
+    if (!input.value) { input.value = message; resizeInput(); }
+    const messageError = error.name === "AbortError"
+      ? "Requête annulée." : error.message || "Erreur de communication.";
+    addMessage("assistant", "⚠ " + messageError);
+    setStatus("⚠ Communication interrompue");
+  } finally {
+    if (sessionVersion === currentSession && user === currentUser) setComposerBusy(false);
+  }
+}
+newChatBtn.onclick = () => {
+  if (busy || readingFiles) { setStatus("⚠ Attendez la fin de l'opération."); return; }
+  window.speechSynthesis?.cancel();
+  resetConversation();
+  setStatus("● Nouvelle conversation prête");
+};
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string"
+      ? resolve(reader.result)
+      : reject(new Error("Format de fichier illisible."));
+    reader.onerror = () => reject(new Error("Impossible de lire : " + file.name));
+    reader.onabort = () => reject(new Error("Lecture annulée."));
+    reader.readAsDataURL(file);
+  });
+}
+function estimatedEncodedSize(file) { return Math.ceil(file.size / 3) * 4 + 128; }
+function currentAttachmentsSize() {
+  return attachments.reduce((total, file) => total + (file.data?.length || 0), 0);
+}
+fileInput.onchange = async () => {
+  if (readingFiles || busy || !user) { fileInput.value = ""; return; }
+  const selectedFiles = Array.from(fileInput.files || []);
+  const readingSession = sessionVersion;
+  const readingUser = user;
+  readingFiles = true;
+  setComposerBusy(false);
+  try {
+    for (const file of selectedFiles) {
+      if (sessionVersion !== readingSession || user !== readingUser) break;
+      if (attachments.length >= CONFIG.maxFiles) {
+        alert("Maximum : " + CONFIG.maxFiles + " fichiers."); break;
+      }
+      if (currentAttachmentsSize() + estimatedEncodedSize(file) > CONFIG.maxEncodedAttachments) {
+        alert(file.name + " est trop volumineux.\n\nLimite totale encodée : 2 Mio.");
+        continue;
+      }
+      try {
+        const base64 = await readFileAsBase64(file);
+        if (sessionVersion !== readingSession || user !== readingUser) break;
+        if (currentAttachmentsSize() + base64.length > CONFIG.maxEncodedAttachments) {
+          alert("La limite totale de fichiers est dépassée."); continue;
+        }
+        attachments.push({
+          name: file.name,
+          type: file.type || "application/octet-stream",
+          size: file.size,
+          data: base64
+        });
+        updatePreview();
+      } catch (error) {
+        if (sessionVersion !== readingSession || user !== readingUser) break;
+        alert(error.message || "Impossible de lire ce fichier.");
+      }
+    }
+  } finally {
+    if (sessionVersion === readingSession && user === readingUser) {
+      readingFiles = false;
+      fileInput.value = "";
+      updatePreview();
+      setComposerBusy(busy);
+    }
+  }
+};
+function updatePreview() {
+  preview.replaceChildren();
+  preview.style.display = attachments.length ? "flex" : "none";
+  attachments.forEach((file, index) => {
+    const item = document.createElement("div");
+    item.style.cssText = "position:relative;display:inline-flex;align-items:center;padding:5px;border-radius:8px;background:#17233b;margin:4px;";
+    if (file.type.startsWith("image/")) {
+      const image = document.createElement("img");
+      image.src = file.data;
+      image.alt = file.name;
+      image.title = file.name;
+      image.style.cssText = "width:60px;height:60px;object-fit:cover;border-radius:8px;";
+      item.appendChild(image);
+    } else {
+      const label = document.createElement("div");
+      label.textContent = "📄 " + file.name;
+      label.title = file.name;
+      label.style.cssText = "font-size:12px;padding:10px;color:#cbd5e1;max-width:140px;overflow:hidden;text-overflow:ellipsis;";
+      item.appendChild(label);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "✕";
+    remove.setAttribute("aria-label", "Supprimer " + file.name);
+    remove.style.cssText = "position:absolute;top:2px;right:2px;background:#fb7185;color:#fff;border:none;border-radius:50%;width:22px;height:22px;cursor:pointer;font-size:12px;";
+    remove.onclick = () => {
+      if (busy) return;
+      attachments.splice(index, 1);
+      updatePreview();
+    };
+    item.appendChild(remove);
+    preview.appendChild(item);
+  });
+}
+const STICKERS = ["😀","😂","😍","🤖","🧠","⚡","🔥","👍","👏","🙏","🎉","💡","🚀","❤️","👋"];
+stickersBox.replaceChildren();
+STICKERS.forEach(emoji => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = emoji;
+  button.setAttribute("aria-label", "Insérer " + emoji);
+  button.style.cssText = "font-size:24px;background:transparent;border:none;cursor:pointer;padding:6px;";
+  button.onclick = () => {
+    if (busy || !user) return;
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? input.value.length;
+    input.setRangeText(emoji, start, end, "end");
+    input.focus();
+    stickersBox.style.display = "none";
+    input.dispatchEvent(new Event("input"));
+  };
+  stickersBox.appendChild(button);
+});
+stickerBtn.onclick = event => {
+  event.stopPropagation();
+  if (busy || !user) return;
+  stickersBox.style.display = stickersBox.style.display === "flex" ? "none" : "flex";
+};
+document.addEventListener("click", event => {
+  if (!stickersBox.contains(event.target) && !stickerBtn.contains(event.target)) {
+    stickersBox.style.display = "none";
+  }
+});
+attachBtn.onclick = () => {
+  if (!busy && !readingFiles && user) fileInput.click();
+};
