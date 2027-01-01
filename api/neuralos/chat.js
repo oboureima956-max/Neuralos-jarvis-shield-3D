@@ -470,14 +470,19 @@ export default async function handler(req, res) {
     // 9. CONFIGURATION DE LA CLE GEMINI
     // ======================================================
 
-    const apiKey =
-      process.env.GEMINI_API_KEY;
+        const apiKey =
+      (process.env.GEMINI_API_KEY || "").trim();
+
+    console.log(
+      "NEURALOS KEY CHECK:",
+      JSON.stringify({
+        prefix: apiKey.slice(0, 3),
+        length: apiKey.length,
+        suffix: apiKey.slice(-4)
+      })
+    );
 
     if (!apiKey) {
-
-      console.error(
-        "NEURALOS: GEMINI_API_KEY absente"
-      );
 
       return res.status(500).json({
 
