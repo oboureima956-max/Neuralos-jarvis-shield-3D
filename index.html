@@ -139,6 +139,292 @@ input,textarea{color:var(--text)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:.01ms!important;scroll-behavior:auto!important}
 }
+
+/* =====================================================
+   NEURALOS — COMPOSER 3.1
+   ZONE DE SAISIE PROFESSIONNELLE
+   ===================================================== */
+
+#composer {
+
+  position: sticky;
+  bottom: 0;
+  z-index: 100;
+
+  display: grid;
+
+  grid-template-columns:
+    42px 42px minmax(0, 1fr) 42px 46px;
+
+  align-items: end;
+
+  gap: 6px;
+
+  width: 100%;
+  box-sizing: border-box;
+
+  padding: 10px 8px;
+
+  padding-bottom:
+    calc(10px + env(safe-area-inset-bottom));
+
+  background: rgba(5, 13, 30, 0.97);
+
+  border-top:
+    1px solid rgba(34, 211, 238, 0.16);
+
+  box-shadow:
+    0 -8px 25px rgba(0, 0, 0, 0.25);
+
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+
+/* CHAMP DE TEXTE */
+
+#input {
+
+  width: 100%;
+  min-width: 0;
+
+  min-height: 48px;
+  max-height: 150px;
+
+  box-sizing: border-box;
+
+  padding: 13px 12px;
+
+  border-radius: 13px;
+
+  border: 1px solid #263b5b;
+
+  outline: none;
+
+  background: #0c172b;
+
+  color: #f8fafc;
+
+  font-family: inherit;
+
+  font-size: 16px;
+  line-height: 22px;
+
+  resize: none;
+
+  overflow-y: auto;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+#input::placeholder {
+  color: #718096;
+}
+
+#input:focus {
+
+  border-color: #22d3ee;
+
+  box-shadow:
+    0 0 0 2px rgba(34, 211, 238, 0.12),
+    0 0 14px rgba(34, 211, 238, 0.08);
+}
+
+
+/* BOUTONS DE COMMANDE */
+
+#composer button {
+
+  width: 42px;
+  min-width: 0;
+
+  height: 44px;
+
+  padding: 0;
+
+  display: flex;
+
+  align-items: center;
+  justify-content: center;
+
+  border: 1px solid #203653;
+
+  border-radius: 12px;
+
+  background: #101e35;
+
+  color: #a5f3fc;
+
+  font-size: 19px;
+
+  cursor: pointer;
+
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.15s ease;
+}
+
+#composer button:active {
+  transform: scale(0.94);
+}
+
+#composer button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+
+/* PIECES JOINTES */
+
+#attach {
+  background: #101e35;
+}
+
+
+/* STICKERS */
+
+#stickerBtn {
+  background: #101e35;
+}
+
+
+/* MICROPHONE */
+
+#mic {
+  background: #101e35;
+}
+
+#mic.listening {
+
+  background: #7f1d1d;
+
+  border-color: #fb7185;
+
+  color: #ffffff;
+
+  animation:
+    neuralMicPulse 1s infinite;
+}
+
+@keyframes neuralMicPulse {
+
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(251, 113, 133, 0.2);
+  }
+
+  50% {
+    box-shadow: 0 0 0 6px rgba(251, 113, 133, 0.12);
+  }
+}
+
+
+/* BOUTON ENVOYER */
+
+#send {
+
+  width: 46px;
+
+  height: 46px;
+
+  border: none;
+
+  border-radius: 13px;
+
+  background:
+    linear-gradient(135deg, #0891b2, #2563eb);
+
+  color: white;
+
+  font-size: 20px;
+
+  box-shadow:
+    0 3px 12px rgba(14, 165, 233, 0.22);
+}
+
+#send:active {
+  transform: scale(0.93);
+}
+
+
+/* APERCU FICHIERS */
+
+#preview {
+
+  flex-wrap: wrap;
+
+  gap: 5px;
+
+  padding: 6px 8px;
+
+  max-width: 100%;
+
+  box-sizing: border-box;
+}
+
+
+/* PANNEAU STICKERS */
+
+#stickers {
+
+  flex-wrap: wrap;
+
+  gap: 5px;
+
+  padding: 10px;
+
+  margin: 0 8px 5px;
+
+  border: 1px solid #203653;
+
+  border-radius: 14px;
+
+  background: #0c172b;
+
+  box-shadow:
+    0 8px 25px rgba(0, 0, 0, 0.3);
+}
+
+
+/* PETITS ECRANS */
+
+@media (max-width: 380px) {
+
+  #composer {
+
+    grid-template-columns:
+      36px 36px minmax(0, 1fr) 36px 42px;
+
+    gap: 5px;
+
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+
+  #composer button {
+
+    width: 36px;
+    height: 42px;
+
+    font-size: 17px;
+  }
+
+  #send {
+
+    width: 42px;
+    height: 44px;
+  }
+
+  #input {
+
+    font-size: 16px;
+
+    padding: 11px 8px;
+  }
+}
+
 </style>
 </head>
 <body>
