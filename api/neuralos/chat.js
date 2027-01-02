@@ -473,14 +473,7 @@ export default async function handler(req, res) {
         const apiKey =
       (process.env.GEMINI_API_KEY || "").trim();
 
-    console.log(
-      "NEURALOS KEY CHECK:",
-      JSON.stringify({
-        prefix: apiKey.slice(0, 3),
-        length: apiKey.length,
-        suffix: apiKey.slice(-4)
-      })
-    );
+    
 
     if (!apiKey) {
 
